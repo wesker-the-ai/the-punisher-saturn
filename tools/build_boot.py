@@ -31,7 +31,7 @@ p.add_argument('--sound-ja',type=Path,help='Folder of tools/sound_pack.py --sets
 p.add_argument('--sound-test',type=Path,help='Folder of tools/sound_pack.py --sets with every effect in a few sets, in the order of the codes: the banks of the menu\'s sound test (SNTn.BIN), so that going through it loads little')
 p.add_argument('--sound-test-ja',type=Path,help='The same with the Japanese voices (SNUn.BIN)')
 p.add_argument('--sound',type=Path,help='Folder of tools/sound_pack.py (SND.BIN and trackNN.bin): builds with sound (PUNISHER_SOUND) and adds the CD audio tracks to the cue sheet')
-p.add_argument('--title',default='PUNISHER LOGIC BOOT TEST');p.add_argument('--disc-version',default='V0.065',help='Version in the disc header (V1.000 for a release)')
+p.add_argument('--title',default='PUNISHER LOGIC BOOT TEST');p.add_argument('--disc-version',default='V0.065',help='Version in the disc header (V1.000 for a release)');p.add_argument('--volume',help='ISO 9660 volume name (default PUNISHER_PREVIEW); the volume set, publisher, preparer and application fields get the title')
 p.add_argument('--lift-define',action='append',default=[],help='C macro for the translated code, e.g. PUNISHER_MEM_CALLS (repeatable)')
 p.add_argument('--hot',type=Path,help='Addresses of the functions that run most (tools/hot_functions.py): compiled for speed, with memory accesses in line even under PUNISHER_MEM_CALLS')
 p.add_argument('--ram-code',type=Path,help='Addresses of translated functions, the most executed first (tools/hot_functions.py): as many as fit in --ram-budget go to high RAM instead of the cartridge, with the memory helpers and the dispatcher. On the console code read from the cartridge is several times slower to fetch')
@@ -266,7 +266,7 @@ if a.sound:
 elif list(cd.glob('SND*.BIN')):raise SystemExit('SND.BIN left in the build folder by a build with --sound: use another --out')
 shutil.copyfile(toolchain.parent/'libyaul/LICENSE',cd/'LIBYAUL.TXT')
 for file in ['ABS.TXT','BIB.TXT','CPY.TXT']:(cd/file).write_text('Private test. Requires 4 MiB RAM cartridge. No audio.\n')
-layout=make_iso(cd,out/'IP.BIN',out/(a.name+'.iso'))
+layout=make_iso(cd,out/'IP.BIN',out/(a.name+'.iso'),a.volume.encode('ascii'),a.title.encode('ascii')) if a.volume else make_iso(cd,out/'IP.BIN',out/(a.name+'.iso'))
 cue=f'FILE "{a.name}.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n';tracks=[]
 if a.sound:
     # CD audio: raw 44.1 kHz 16-bit stereo little-endian files, one per track, in the order of their numbers.
