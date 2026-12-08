@@ -1,0 +1,15 @@
+{
+  "upstream_sha256": {
+    "learn_cfg68k.py": "fe3c1d7b91e7ec6e0dfbd6dddb6242889da02896389a0f18e984baea6384a2be",
+    "lift68k.py": "014f3115a724cd7c518488923fa2f24170a3e5546b5f94f4387a1fcf0f214ce9"
+  },
+  "board": "CPS Dash",
+  "program_bytes": 1572864,
+  "a5_constant_folding": false,
+  "native_replacements": [],
+  "logical_call_abi": true,
+  "task_exit_trap_assumptions": false,
+  "raw_scan_opt_in": "PUNISHER_SCAN=1",
+  "pointer_scan_opt_in": "PUNISHER_FOLLOW_POINTERS=1",
+  "limits": "Static recovery is a lower bound, not a proof of gameplay coverage."
+}

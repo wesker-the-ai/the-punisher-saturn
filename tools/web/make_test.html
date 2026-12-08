@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>sound make test</title></head>
+<body>
+<pre id="log">ready</pre>
+<script src="sound_board.js"></script>
+<script src="sound_resample.js"></script>
+<script src="sound_make.js"></script>
+<script>
+// Private test page: makes effect images and tracks from the files next to it and compares their CRC-32 with the
+// recipes of tools/sound_regen.py and tools/sound_tracks.py.
+//   runImages('pack', ['SND0.BIN'])   folder with recipe.json, filters.bin and the images (used as the skeleton)
+//   runTracks('pack', [21])           folder with tracks.json; needs filter-44100.bin
+const log = (t) => { document.getElementById('log').textContent += '\n' + t; };
+const table = new Uint32Array(256);
+for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+function crc32(bytes) { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8); return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0'); }
+async function get(name) { const r = await fetch(name); if (!r.ok) throw new Error(name + ' ' + r.status); return new Uint8Array(await r.arrayBuffer()); }
+async function roms() { const [program, samples, dsp] = await Promise.all([get('ps_q.5k'), get('qsound.samples.bin'), get('dl-1425.bin')]); return { program, samples, dsp }; }
+const rendered = new Map();
+window.state = { done: false, lines: [] };
+const note = (t) => { window.state.lines.push(t); log(t); };
+window.runImages = async function (folder, names) {
+  window.state = { done: false, lines: [] };
+  try {
+    const files = await roms(), recipe = JSON.parse(new TextDecoder().decode(await get(folder + '/recipe.json')));
+    const filters = soundFilters(await get(folder + '/filters.bin'), recipe), t0 = performance.now(), clips = new Map();
+    for (const name of names || Object.keys(recipe.images)) {
+      const im = recipe.images[name], image = await get(folder + '/' + name);
+      for (const c of im.clips) image.fill(0, c.dst, c.dst + c.bytes);           // the skeleton: the clips' bytes are not there
+      for (const c of im.clips) {
+        if (!clips.has(c.clip)) {
+          const op = recipe.clips[c.clip], key = op.code + ' ' + op.packet.join(',') + ' ' + op.seconds;
+          if (!rendered.has(key)) rendered.set(key, soundRender(files, parseInt(op.code, 16), op.packet, op.seconds, recipe.boot_seconds));
+          clips.set(c.clip, soundClip(rendered.get(key), op, filters[op.word]));
+        }
+        const d = clips.get(c.clip); if (d.length !== c.bytes) throw new Error(c.clip + ' length');
+        image.set(new Uint8Array(d.buffer), c.dst);
+      }
+      const crc = crc32(image); note(name + ' ' + crc + (crc === im.crc32 ? ' OK' : ' DIFFERENT (wanted ' + im.crc32 + ')') + ' renders ' + rendered.size + ' s ' + Math.round((performance.now() - t0) / 1000));
+      rendered.clear();
+    }
+  } catch (e) { note('ERROR ' + e); }
+  window.state.done = true;
+};
+window.runTracks = async function (folder, which) {
+  window.state = { done: false, lines: [] };
+  try {
+    const files = await roms(), recipe = JSON.parse(new TextDecoder().decode(await get(folder + '/tracks.json'))), filter = await get('filter-44100.bin');
+    for (const t of recipe.tracks) {
+      if (which && !which.includes(t.track)) continue;
+      const t0 = performance.now(), pcm = soundRender(files, parseInt(t.code, 16), t.packet, t.board_seconds, recipe.boot_seconds), t1 = performance.now();
+      const data = soundTrack(soundResample(filter, pcm, 2), t, recipe.gain), crc = crc32(data);
+      note('track ' + t.track + ' ' + t.code + ' ' + crc + (crc === t.crc32 && data.length === t.size ? ' OK' : ' DIFFERENT (wanted ' + t.crc32 + ')') + ' board s ' + Math.round((t1 - t0) / 1000) + ' rest s ' + Math.round((performance.now() - t1) / 1000));
+    }
+  } catch (e) { note('ERROR ' + e); }
+  window.state.done = true;
+};
+</script>
+</body></html>

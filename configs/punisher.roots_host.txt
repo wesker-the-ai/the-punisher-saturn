@@ -1,0 +1,12 @@
+# Indirect-jump destinations found by the PC host check (tools/host),
+# one per line: address  # how it was found. Addresses only, no ROM data.
+6c5e6   # jsr (a0) at 6c510, object routine from $92(a6); golden-fuzz3, irq 18423
+3cf26   # indirect jump through a0 near 3cdd0; golden-fuzz3, irq 19593
+3cf26 3cf7a 3d020 3d07c 3d1b4 3d262 3d354 3d3d2 3d454 3d65e 3d5b2 3d860 3d8c0 3dafa 3dba4 3dbee 3de74 3defa 3e26a 3e2e8   # 23-entry pointer table at 3ce12, selected at 3cdae-3cdc4, called at 3cdd0
+3cf26 3cf7a 3d020 3d07c 3d1b4 3d262 3d354 3d3d2 3d454 3d47a 3d5b2 3d860 3d8c0 3dafa 3dba4 3dbee 3de74 3defa 3e26a 3e2e8   # 23-entry pointer table at 3ce6e, selected at 3cdae-3cdc4, called at 3cdd0
+3cf26 3cf7a 3d020 3d07c 3d1b4 3d262 3d354 3d3d2 3d454 3d860 3d5b2 3d8c0 3dafa 3dba4 3dbee 3de74 3defa 3e26a 3e2e8   # 23-entry pointer table at 3ceca, selected at 3cdae-3cdc4, called at 3cdd0
+abf62 abf0c ac04e ac082 ac0a4 ac0ca acc58 acc80 acbfe acc34   # 64-entry word-offset table at ad334 (pointer in -$205c(a5)), jmp (a0,d3.w) at abdde; free run on the PC, interrupt 5745
+acf64 acfb6 acfce acfdc acfec ad0de ad0fc ad10c ad11e abee2 ac322 ac33c ac350 ac46c ac486 ac4b2 ac562 ac57c ac5a8 ac84c ac894 acf66 ad042 ad078 ad0ae abeb4 abeca ac10a ac13e ac308 ac364 ac3ba ac452 ac5d2 ac5ea ac600 ac620 ac640 ac66a ac692 ac6ba ac6f2 acaa0 acafe ace2a ace38 ace52 ace90 aced0 acef8 ad048 ad05a ad20e ad220 ac19a ac1d6 ac22c ac28e ac72e ac90e ac920 ac94e ac988 acb1e acb4c accb4 acce4 acd10 ad00c ad01e ad030 ad13a ad14e ad162 abdf4 abf8e abfbc abfec ac01e ac9c4 aca0e aca58 acd34 acd64 acd96 acdca acdfc ace14 acf88 acf8a acf9e acfa0 ad178 ad190 ad1aa ad1c6 ad1e0 ad1f8 acac8   # seven 128-entry word-offset tables at ad334..ad934 (two halves each), jmp (a0,d3.w) at abdde and acf5c; found from the free run on the PC
+6debe   # jsr (a0) at 6c510, object routine from $92(a6); free run on the PC, interrupt 6353
+6c64c 6c6b8 6c734 6c79e 6ca1a 6cbdc 6cfb0 6d030 6d252 6d2f2 6d3dc 6d49a 6d57c 6d742 6d828 6d894 6d9e8 6da4c 6db9a 6ddba 6e21a 6e286 6e322 6e400 6e52a 6e5ec 6e64e 6ea74   # 80-entry word-offset table at 6c458, lea (a0,d1.w),a0 / move.l a0,$92(a6) at 6c14e-6c156, called at 6c510; found from the free run on the PC
+42730   # jsr (a0) at 26904, object routine from $72(a6); free run on the PC, interrupt 6712 (not yet built)

@@ -1,0 +1,4 @@
+# Object routines of tables b751e, b760e, b7686, b76fe, b7776 that the attract
+# demonstration enters (PC free runs with the whole map, avance 73). Part of the
+# map since avance 74: pass both root files to build_host_check.py.
+2690e 2cfd0 44676 4f3c0 690cc 6c06a 70ade 7249a 72830 72f94 799f8 7fb86 8598a 85a82 8cb7a 8dd92

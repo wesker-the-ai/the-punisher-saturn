@@ -1,0 +1,18 @@
+# Nothing of the game goes into this repository: no ROMs, no disc images, no captures, no generated data.
+*.zip
+*.iso
+*.bin
+*.BIN
+*.cue
+*.chd
+*.raw
+*.wav
+*.png
+*.rgb
+*.exe
+*.o
+*.elf
+__pycache__/
+# generated from the user's own ROMs (tools/lang_table.py, tools/text_fit.py)
+saturn/punisher_lang_data.h
+saturn/punisher_textfit_data.h

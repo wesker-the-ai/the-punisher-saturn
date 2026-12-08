@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>patcher core test</title></head>
+<body>
+<pre id="log">ready</pre>
+<script>
+// Private test page: runs the patcher in its worker on files next to it and keeps only the CRC-32 of what it writes.
+//   runPatch('the-punisher-saturn-v1.0.patch', ['zips/punisher.zip', 'zips/qsound_hle.zip', ...])
+const log = (t) => { document.getElementById('log').textContent += '\n' + t; };
+const table = new Uint32Array(256);
+for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+function crcAdd(c, bytes) { for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8); return c; }
+window.state = { done: false, lines: [], files: [], phase: '' };
+window.runPatch = async function (patchName, zipNames) {
+  window.state = { done: false, lines: [], files: [], phase: '' };
+  const t0 = performance.now(), note = (t) => { window.state.lines.push(Math.round((performance.now() - t0) / 1000) + ' s: ' + t); log(t); };
+  const patch = new Uint8Array(await (await fetch(patchName)).arrayBuffer()), files = [];
+  for (const n of zipNames) files.push(new File([await (await fetch(n)).arrayBuffer()], n.split('/').pop()));
+  const w = new Worker('worker.js'); let cur = null;
+  w.onerror = (e) => { note('WORKER ERROR ' + e.message); window.state.done = true; };
+  w.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === 'log') note(m.text);
+    else if (m.type === 'progress') window.state.phase = (100 * m.f).toFixed(1) + '% ' + m.text;
+    else if (m.type === 'open') { cur = { name: m.name, size: m.size, want: m.crc, crc: 0xffffffff, got: 0 }; w.postMessage({ type: 'ack' }); }
+    else if (m.type === 'write') { cur.crc = crcAdd(cur.crc, m.data); cur.got += m.data.length; w.postMessage({ type: 'ack' }); }
+    else if (m.type === 'close') { const c = ((cur.crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+      window.state.files.push(cur.name + ' ' + cur.got + ' ' + c + (c === cur.want && cur.got === cur.size ? ' OK' : ' DIFFERENT')); w.postMessage({ type: 'ack' }); }
+    else if (m.type === 'done') { note('DONE ' + m.files.length + ' files'); w.terminate(); window.state.done = true; }
+    else if (m.type === 'error') { note('ERROR ' + m.text); w.terminate(); window.state.done = true; }
+  };
+  w.postMessage({ type: 'start', files, patch });
+};
+</script>
+</body></html>

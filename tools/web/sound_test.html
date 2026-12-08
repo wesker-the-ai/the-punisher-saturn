@@ -1,0 +1,35 @@
+﻿<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>sound board test</title></head>
+<body>
+<pre id="log">loading</pre>
+<script src="sound_board.js"></script>
+<script src="sound_resample.js"></script>
+<script>
+// Private test page: runs the sound board on the files next to it (ps_q.5k, qsound.samples.bin, dl-1425.bin)
+// and shows the CRC-32 of the samples, to compare with tools/host/sound_board.c.  ?code=0001&seconds=60.36&bytes=00,00,00,10,00,00,00,00,00
+const log = (t) => { document.getElementById('log').textContent += '\n' + t; };
+const table = new Uint32Array(256);
+for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+function crc32(bytes) { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+async function get(name) { const r = await fetch(name); if (!r.ok) throw new Error(name + ' ' + r.status); return new Uint8Array(await r.arrayBuffer()); }
+window.runTest = async function (code, seconds, bytes) {
+  const [program, samples, dsp] = await Promise.all([get('ps_q.5k'), get('qsound.samples.bin'), get('dl-1425.bin')]);
+  const t0 = performance.now();
+  const board = soundBoard(program, samples, dsp);
+  board.run(11.7376); board.send(0xff00, null); board.run(0.67072);
+  const before = board.writes();
+  board.send(code, bytes || [0, 0, 0, 0x10, 0, 0, 0, 0, 0]); board.record(true); board.run(seconds);
+  const pcm = board.take(), ms = performance.now() - t0;
+  const result = { code: code.toString(16).padStart(4, '0'), seconds, writes_before_send: before, writes_after_send: board.writes() - before,
+    packet_taken: board.taken() ? 1 : 0, pc: board.pc().toString(16).padStart(4, '0'), samples: pcm.length / 2,
+    crc32: crc32(new Uint8Array(pcm.buffer, 0, pcm.length * 2)).toString(16).padStart(8, '0'), milliseconds: Math.round(ms),
+    times_real: Math.round((seconds + 12.4) * 1000 / ms * 10) / 10 };
+  if (window.filterName) { const table = await get(window.filterName), t1 = performance.now(), r = soundResample(table, pcm, 2);
+    result.resampled = r.length / 2; result.resampled_crc32 = crc32(new Uint8Array(r.buffer, 0, r.length * 2)).toString(16).padStart(8, "0"); result.resample_ms = Math.round(performance.now() - t1); }
+  window.lastResult = result; log(JSON.stringify(result)); return result;
+};
+const q = new URLSearchParams(location.search);
+if (q.has('code')) runTest(parseInt(q.get('code'), 16), parseFloat(q.get('seconds') || '10'), q.has('bytes') ? q.get('bytes').split(',').map((x) => parseInt(x, 16)) : null).catch((e) => log('ERROR ' + e));
+else log('ready');
+</script>
+</body></html>

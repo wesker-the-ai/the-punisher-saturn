@@ -1,0 +1,56 @@
+# ConfiguraciÃ³n parcial: solo captura; vÃ­deo/mapper aÃºn no verificados.
+game:
+  set: punisher
+  description: "The Punisher World"
+  board: cpsdash
+  players: 2
+  mame_version: "0.289"
+paths:
+  mame_exe: "${MAME_EXE}"
+  rompath: "${CPS2SAT_ROMPATH}"
+  work: "${CPS2SAT_WORK}"
+  nvram_baseline: "${CPS2SAT_NVRAM_BASELINE}"
+cpu:
+  irq_tap: [0xaa6, 0xaa7]
+  # Medido en MAME 0.289: al leer 0xaa6 en una IRQ real PC expone 0x68.
+  # PC=0xaa6 solo apareciÃ³ una vez como prefetch; no es el filtro correcto.
+  irq_vector_pc: 0x68
+  program_size: 0x180000
+ram:
+  work_base: 0xff0000
+  work_size: 0x10000
+  io_ranges:
+    - [0x800000, 0x80001f]
+    - [0xf1c000, 0xf1c007]
+    - [0xf18000, 0xf19fff]
+    - [0xf1e000, 0xf1ffff]
+inputs:
+  route_bits:
+    - [":IN0", "Coin 1"]
+    - [":IN0", "1 Player Start"]
+    - [":IN1", "P1 Right"]
+    - [":IN1", "P1 Left"]
+    - [":IN1", "P1 Down"]
+    - [":IN1", "P1 Up"]
+    - [":IN1", "P1 Button 1"]
+    - [":IN1", "P1 Button 2"]
+    - [":IN0", "Coin 2"]
+    - [":IN0", "2 Players Start"]
+    - [":IN1", "P2 Right"]
+    - [":IN1", "P2 Left"]
+    - [":IN1", "P2 Down"]
+    - [":IN1", "P2 Up"]
+    - [":IN1", "P2 Button 1"]
+    - [":IN1", "P2 Button 2"]
+
+# CPS-B QS3 offsets supported by the ROM writes and the MAME source definition.
+# Identity physical mapping is a candidate to validate on captured scenes.
+video:
+  layer_control: 0x12
+  priority: [0x14, 0x16, 0x08, 0x0a]
+  layer_enable_masks: [0x04, 0x02, 0x20]
+graphics:
+  mapper:
+    bank_sizes: [0x10000, 0, 0, 0]
+    ranges:
+      - ["sprites scroll1 scroll2 scroll3", 0x0, 0xffff, 0]

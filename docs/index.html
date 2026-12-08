@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Punisher for Sega Saturn: patcher (v1.0)</title>
+<style>
+  :root { --bg:#101218; --panel:#181b24; --line:#2a2f3d; --ink:#e8eaf0; --muted:#9aa1b2; --accent:#e5383b; --ok:#5fd38a; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 30px; line-height:1.2; margin: 0 0 6px; letter-spacing: .2px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin: 32px 0 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .step { display:flex; gap:14px; align-items:flex-start; padding: 14px 0; border-top: 1px solid var(--line); }
+  .step:first-child { border-top: 0; padding-top: 2px; }
+  .num { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #262b38; color: var(--accent); font-weight: 700; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .step .body { flex:1; min-width:0; }
+  .step .title { font-weight: 600; }
+  .hint { color: var(--muted); font-size: 14px; }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; background:#222634; padding: 1px 5px; border-radius: 4px; }
+  button, .filebtn { font: inherit; font-weight: 600; border: 1px solid var(--line); background: #232838; color: var(--ink); padding: 8px 14px; border-radius: 8px; cursor: pointer; margin-top: 8px; display:inline-block; }
+  button:hover, .filebtn:hover { border-color: #3d4458; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=file] { display:none; }
+  .status { margin-top: 8px; font-size: 14px; }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
+  .sets { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; }
+  .sets li { margin: 2px 0; } .sets .ok { color: var(--ok); } .sets .bad { color: var(--bad); } .sets .off { color: var(--muted); }
+  .bar { height: 8px; background:#232838; border-radius: 4px; overflow: hidden; margin-top: 14px; }
+  .bar div { height:100%; width:0; background: var(--accent); transition: width .2s; }
+  #phase { margin-top: 8px; font-size: 14px; color: var(--muted); }
+  #log { margin: 12px 0 0; padding: 10px 12px; background:#0c0e13; border-radius: 8px; font: 13px/1.5 ui-monospace, Consolas, monospace; color:#c6cad6; max-height: 220px; overflow:auto; white-space: pre-wrap; display:none; }
+  ul { margin: 6px 0 0; padding-left: 20px; } li { margin: 3px 0; }
+  .note { font-size: 14px; color: var(--muted); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>The Punisher <span>for Sega Saturn</span></h1>
+  <p class="sub">Patcher for version 1.0. It builds the Saturn disc from your own arcade ROM sets, right here in your browser: nothing is uploaded anywhere.</p>
+
+  <div class="card">
+    <div class="step">
+      <div class="num">1</div>
+      <div class="body">
+        <div class="title">Your ROM sets (MAME zip files)</div>
+        <div class="hint">Needed: <code>punisher.zip</code> (The Punisher, World 930422) and <code>qsound_hle.zip</code> (the QSound chip's data).<br>
+          Optional: <code>punisheru.zip</code> (USA), <code>punisherh.zip</code> (Hispanic), <code>punisherj.zip</code> (Japan): each one you add becomes a choice of the game's REGION option.
+          Choose them all at once. The files inside are recognised by their contents, not by their names.</div>
+        <label class="filebtn" for="zips">Choose the .zip files</label><input type="file" id="zips" accept=".zip" multiple>
+        <ul class="sets" id="sets"></ul>
+      </div>
+    </div>
+    <div class="step" id="patchStep" style="display:none">
+      <div class="num">!</div>
+      <div class="body">
+        <div class="title">The patch file</div>
+        <div class="hint">The page could not load <code>the-punisher-saturn-v1.0.patch</code> by itself (this happens when the page is opened from a folder on your computer). Please choose it: it is next to this page.</div>
+        <label class="filebtn" for="patch">Choose the .patch file</label><input type="file" id="patch" accept=".patch">
+        <div class="status" id="patchStatus"></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">2</div>
+      <div class="body">
+        <div class="title">Where to save the Saturn disc</div>
+        <div id="outFS" class="hint" style="display:none">Choose a folder: the patcher makes a folder "The Punisher (v1.0)" in it, with the disc's 29 files (about 670 MB).
+          <br><button id="dirBtn">Choose a folder</button><div class="status" id="dirStatus"></div></div>
+        <div id="outDL" class="hint" style="display:none">Your browser will download one file, <code>The Punisher (v1.0).zip</code> (about 670 MB, not compressed): extract it to get the disc's folder.
+          Chrome or Edge can write the folder straight onto your disk instead.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">3</div>
+      <div class="body">
+        <div class="title">Build the disc</div>
+        <div class="hint">Several minutes: the game's sound effects and its hour of music are made again from the ROMs. Keep this tab in front. Every file is checked when it is done.</div>
+        <button class="primary" id="go" disabled>Build</button>
+        <div class="bar"><div id="barFill"></div></div>
+        <div id="phase"></div>
+        <div id="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>What you get</h2>
+  <div class="card">
+    <code>The Punisher (v1.0).cue</code> and <code>The Punisher (v1.0) (Track 01).bin</code> &hellip; <code>(Track 28).bin</code>:
+    the data track and the 27 music tracks, ready to burn as a CD image or to use with an optical drive emulator or an emulator.
+  </div>
+
+  <h2>To play it</h2>
+  <div class="card">
+    <ul>
+      <li>A Sega Saturn with the <b>4 MB RAM cartridge</b> (Sega's official one, or a compatible one). Without it the game tells you so.</li>
+      <li>One or two players. Press Start during the demo for the menu: Play Game and Options (difficulty, controls, language, voices, sound test, saving to the console's memory).</li>
+      <li>The game's language and voices follow your console's language the first time; they can be changed in Options.</li>
+    </ul>
+  </div>
+
+  <p class="note" style="margin-top:28px">An unofficial fan project, not affiliated with or endorsed by Capcom, Marvel or Sega. The patch contains only the port's own program and data; the game's program data, graphics, sound and music come from your own ROM sets.</p>
+</main>
+
+<script>
+(function () {
+  const PATCH = 'the-punisher-saturn-v1.0.patch', FOLDER = 'The Punisher (v1.0)';
+  const $ = (id) => document.getElementById(id);
+  let patch = null, man = null, zipFiles = [], setsOK = false, dir = null, busy = false;
+  const hasFS = typeof window.showDirectoryPicker === 'function';
+  $(hasFS ? 'outFS' : 'outDL').style.display = '';
+  function setStatus(el, text, cls) { el.textContent = text; el.className = 'status' + (cls ? ' ' + cls : ''); }
+  function ready() { $('go').disabled = busy || !patch || !setsOK || (hasFS && !dir); }
+  function head(u8) {
+    if (u8.length < 8 || String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'PUNP') throw new Error('This is not the patch file.');
+    const n = u8[4] | (u8[5] << 8) | (u8[6] << 16) | (u8[7] << 24); return JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + n)));
+  }
+  function setPatch(u8) { man = head(u8); patch = u8; survey(); }
+
+  fetch(PATCH).then((r) => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then((b) => { setPatch(new Uint8Array(b)); })
+    .catch(() => { $('patchStep').style.display = ''; });
+  $('patch').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { setPatch(new Uint8Array(await f.arrayBuffer())); setStatus($('patchStatus'), f.name, 'ok'); } catch (err) { patch = null; setStatus($('patchStatus'), err.message, 'bad'); }
+    ready();
+  });
+
+  /* which sets the chosen zips hold: their directories only (CRC-32 and size of each file); the contents are checked when building */
+  async function survey() {
+    const list = $('sets'); list.textContent = ''; setsOK = false;
+    if (!man || !zipFiles.length) { ready(); return; }
+    const have = new Set();
+    for (const f of zipFiles) {
+      const z = new Uint8Array(await f.arrayBuffer()), u16 = (o) => z[o] | (z[o + 1] << 8), u32 = (o) => (z[o] | (z[o + 1] << 8) | (z[o + 2] << 16) | (z[o + 3] << 24)) >>> 0;
+      let end = -1; for (let o = z.length - 22; o >= 0 && o > z.length - 66000; o--) if (u32(o) === 0x06054b50) { end = o; break; }
+      if (end < 0) continue;
+      let at = u32(end + 16); const count = u16(end + 10);
+      for (let i = 0; i < count && u32(at) === 0x02014b50; i++) { have.add(u32(at + 16).toString(16).padStart(8, '0') + ':' + u32(at + 24)); at += 46 + u16(at + 28) + u16(at + 30) + u16(at + 32); }
+    }
+    const missing = (groups) => groups.flatMap((g) => man.roms[g]).filter((r) => !have.has(r.crc32 + ':' + r.size)).map((r) => r.name);
+    const line = (text, cls) => { const li = document.createElement('li'); li.textContent = text; li.className = cls; list.appendChild(li); };
+    const base = missing(['world', 'common', 'gfx', 'z80', 'samples']), dsp = missing(['dsp']);
+    line(base.length ? 'punisher.zip (World): missing ' + base.join(', ') : 'The Punisher (World): found', base.length ? 'bad' : 'ok');
+    line(dsp.length ? 'qsound_hle.zip: missing ' + dsp.join(', ') : 'QSound data: found', dsp.length ? 'bad' : 'ok');
+    for (const [g, label] of [['usa', 'USA'], ['hispanic', 'Hispanic'], ['japan', 'Japan']]) {
+      const m = missing([g]);
+      line('REGION ' + label + ': ' + (m.length === 0 ? 'found' : m.length === man.roms[g].length ? 'not given (optional)' : 'not complete, left out (missing ' + m.join(', ') + ')'), m.length === 0 ? 'ok' : 'off');
+    }
+    setsOK = !base.length && !dsp.length; ready();
+  }
+  $('zips').addEventListener('change', (e) => { zipFiles = Array.from(e.target.files); survey(); });
+  if (hasFS) $('dirBtn').addEventListener('click', async () => {
+    try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'punsat' }); setStatus($('dirStatus'), 'Folder: ' + dir.name, 'ok'); }
+    catch (e) { if (e && e.name !== 'AbortError') setStatus($('dirStatus'), e.message, 'bad'); }
+    ready();
+  });
+
+  /* where the files go: a folder "The Punisher (v1.0)" inside the chosen one (File System Access), or one ZIP download
+     with that folder in it (stored, no compression: the sizes and CRC-32s are known before the data, from the patch) */
+  function makeSink() {
+    let cur = null, sub = null;
+    const zip = { blobs: [], cd: [], off: 0, n: 0, parts: null, entry: null };
+    const now = new Date(), dtime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1),
+          ddate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    function hdr(sig, fields) {   // fields: [bytes, value] little-endian
+      const len = fields.reduce((t, f) => t + f[0], 4), b = new Uint8Array(len), v = new DataView(b.buffer); v.setUint32(0, sig, true); let o = 4;
+      for (const [n, x] of fields) { if (n === 2) v.setUint16(o, x, true); else v.setUint32(o, x >>> 0, true); o += n; }
+      return b;
+    }
+    function zipAdd(name, size, crc, attr) {
+      const nb = new TextEncoder().encode(FOLDER + '/' + name);
+      const lh = hdr(0x04034b50, [[2, 20], [2, 0], [2, 0], [2, dtime], [2, ddate], [4, crc], [4, size], [4, size], [2, nb.length], [2, 0]]);
+      zip.cd.push(hdr(0x02014b50, [[2, 20], [2, 20], [2, 0], [2, 0], [2, dtime], [2, ddate], [4, crc], [4, size], [4, size], [2, nb.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, attr], [4, zip.off]]), nb);
+      zip.off += lh.length + nb.length + size; zip.n++;
+      return [lh, nb];
+    }
+    return {
+      open: async (n, size, crc) => {
+        if (dir) {
+          if (!sub) sub = await dir.getDirectoryHandle(FOLDER, { create: true });
+          cur = await (await sub.getFileHandle(n, { create: true })).createWritable(); return;
+        }
+        if (!zip.n) zip.blobs.push(new Blob(zipAdd('', 0, 0, 0x10)));   // the folder itself
+        zip.parts = zipAdd(n, size, parseInt(crc, 16), 0x20); zip.entry = { name: n, size, got: 0 };
+      },
+      write: async (u8) => { if (cur) await cur.write(u8); else { zip.parts.push(u8); zip.entry.got += u8.length; } },
+      close: async () => {
+        if (cur) { await cur.close(); cur = null; return; }
+        if (zip.entry.got !== zip.entry.size) throw new Error(zip.entry.name + ': wrong size');
+        zip.blobs.push(new Blob(zip.parts)); zip.parts = null;   // each file becomes a Blob as it is done (the browser can keep it on disk)
+      },
+      finish: async () => {
+        if (dir) return;
+        let cdl = 0; for (const c of zip.cd) cdl += c.length;
+        const end = hdr(0x06054b50, [[2, 0], [2, 0], [2, zip.n], [2, zip.n], [4, cdl], [4, zip.off], [2, 0]]);
+        const url = URL.createObjectURL(new Blob(zip.blobs.concat(zip.cd, [end]), { type: 'application/zip' })); zip.blobs = [];
+        const a = document.createElement('a'); a.href = url; a.download = FOLDER + '.zip'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 600000);
+      }
+    };
+  }
+  function log(t) { const l = $('log'); l.style.display = 'block'; l.textContent += t + '\n'; l.scrollTop = l.scrollHeight; }
+  function progress(f, t) { $('barFill').style.width = (100 * f).toFixed(1) + '%'; if (t) $('phase').textContent = t; }
+  function finish(ok, text) {
+    busy = false; ready();
+    $('phase').innerHTML = ''; const s = document.createElement('span'); s.className = 'status ' + (ok ? 'ok' : 'bad'); s.textContent = text; $('phase').appendChild(s);
+  }
+
+  $('go').addEventListener('click', () => {
+    busy = true; ready(); $('log').textContent = ''; progress(0, 'Starting');
+    const sink = makeSink();
+    const done = async () => {
+      try { await sink.finish(); } catch (e) { finish(false, 'Error: ' + e.message); return; }
+      finish(true, dir ? 'Done: the disc is in the folder "' + FOLDER + '" inside ' + dir.name + '. Use "' + FOLDER + '.cue".'
+                       : 'Done: your browser is saving "' + FOLDER + '.zip". Extract it, then use "' + FOLDER + '.cue".');
+    };
+    let w = null;
+    try { w = new Worker('worker.js'); } catch (e) { w = null; }
+    if (w) {
+      let started = false;
+      w.onerror = (e) => { if (!started) { e.preventDefault(); w.terminate(); runHere(); } else finish(false, 'Error: ' + (e.message || 'the worker stopped')); };
+      w.onmessage = async (ev) => {
+        const m = ev.data; started = true;
+        try {
+        if (m.type === 'log') log(m.text);
+        else if (m.type === 'progress') progress(m.f, m.text);
+        else if (m.type === 'open') { await sink.open(m.name, m.size, m.crc); w.postMessage({ type: 'ack' }); }
+        else if (m.type === 'write') { await sink.write(m.data); w.postMessage({ type: 'ack' }); }
+        else if (m.type === 'close') { await sink.close(); w.postMessage({ type: 'ack' }); }
+        else if (m.type === 'done') { w.terminate(); done(); }
+        else if (m.type === 'error') { w.terminate(); finish(false, 'Error: ' + m.text); }
+        } catch (e) { w.terminate(); finish(false, 'Error: could not write ' + (m.type === 'open' ? m.name : 'the file') + ': ' + (e && e.message ? e.message : e) + ' (is there enough free space?)'); }
+      };
+      w.postMessage({ type: 'start', files: zipFiles, patch: patch });
+    } else runHere();
+
+    /* without a worker (some browsers, for a page opened from a folder): the same work on the page itself */
+    function runHere() {
+      const scripts = ['sound_board.js', 'sound_resample.js', 'sound_make.js', 'punpatch.js'];
+      const go = () => {
+        const inflateRaw = async (u8) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+        const s = { open: async (n, z, c) => { await sink.open(n, z, c); return { write: (u8) => sink.write(u8), close: () => sink.close() }; } };
+        const prog = (f, t) => { progress(f, t); return new Promise((r) => setTimeout(r)); };
+        PunPatch.run(patch, zipFiles, inflateRaw, s, log, prog).then(() => done(), (e) => finish(false, 'Error: ' + e.message));
+      };
+      const load = (i) => {
+        if (i === scripts.length) { go(); return; }
+        const sc = document.createElement('script'); sc.src = scripts[i]; sc.onload = () => load(i + 1); sc.onerror = () => finish(false, 'Error: ' + scripts[i] + ' is missing next to this page.'); document.head.appendChild(sc);
+      };
+      if (typeof PunPatch !== 'undefined') go(); else load(0);
+    }
+  });
+})();
+</script>
+</body>
+</html>
