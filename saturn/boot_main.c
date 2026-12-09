@@ -1393,10 +1393,23 @@ static void cart_warning(int bad)
 #define cart_ram_bad() 0
 #define cart_warning(bad) ((void)0)
 #endif
+/* SAROO (an SD card loader in the cartridge slot) gives its RAM cartridge in SDRAM, which cannot answer in time with the
+ * A-bus timing of Sega's documents (ASR0 0x23301FF0, set by dram_cart_init): now and then a read comes late and wrong, and
+ * code run from the cartridge breaks (an SH-2 exception at the start, issue #1). SAROO starts every game with ASR0 at
+ * 0x38803880 (its firmware, game_load.c) and patches the commercial ones so that they keep it. ASR0 cannot be read back
+ * (write-only), so SAROO is known by its own register, which answers "SR" at 0x25807000 (its FPGA, SSMaster.v); then
+ * that value is put back after dram_cart_init. Without SAROO the read is answered by the CD block's chip select (no
+ * register there) and nothing else changes: Sega's cartridge keeps Sega's timing. */
+volatile u32 saroo_found;
 static int load_all(void)
 {
     unsigned i;
+    if(*(volatile u16 *)0x25807000u==0x5253u&&*(volatile u16 *)0x25807000u==0x5253u)saroo_found=0x38803880u;
+#ifdef PUNISHER_SAROO_TEST
+    saroo_found=0x38803880u;            /* tests: the SAROO path in an emulator, which has no SAROO */
+#endif
     dram_cart_init();
+    if(saroo_found)*(volatile u32 *)0x25fe00b0u=saroo_found;
     if(dram_cart_id_get()!=DRAM_CART_ID_4MIB||dram_cart_size_get()!=0x400000){cart_warning(0);return 0x21;}
     {unsigned tries;int bad=cart_ram_bad();     /* a cartridge just pushed in may need a moment: up to two seconds */
      for(tries=0;bad&&tries<120u;tries++){wait_blanks(1);bad=cart_ram_bad();}

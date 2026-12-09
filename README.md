@@ -7,7 +7,7 @@ It is a native port, not an emulator: the arcade's 68000 program was translated 
 on a new runtime written for the Saturn's hardware (VDP1, VDP2, SCSP, CD block, both SH-2 CPUs). The whole game is
 there: the six stages, one or two players, the attract mode and the ending.
 
-**Version 1.0.**
+**Version 1.0.1.**
 
 ## Get the disc: the patcher
 
@@ -27,9 +27,9 @@ nothing is uploaded. You need:
 The files inside the zips are recognised by their contents (CRC-32), not by their names, so split, merged and older
 sets all work. Each optional set you add becomes a choice of the game's REGION option.
 
-You get `The Punisher (v1.0).cue` and 28 tracks, `The Punisher (v1.0) (Track 01).bin` (data) to `(Track 28).bin`
+You get `The Punisher (v1.0.1).cue` and 28 tracks, `The Punisher (v1.0.1) (Track 01).bin` (data) to `(Track 28).bin`
 (music), about 670 MB. Every output file is checked against its known CRC-32 as it is written. Chrome and Edge write
-them into a folder `The Punisher (v1.0)` where you choose; other browsers download them as one ZIP file with that
+them into a folder `The Punisher (v1.0.1)` where you choose; other browsers download them as one ZIP file with that
 folder in it (not compressed).
 
 Building takes several minutes: the sound effects and an hour of music are made again from the ROMs by a model of
@@ -61,6 +61,18 @@ The patcher also works offline: download the files of the [`docs`](docs) folder 
 - For an instant there can be garbage on the screen when the player select screen appears and after Continue.
 
 Please report problems in [Issues](../../issues).
+
+## Changes
+
+### v1.0.1
+
+- SAROO: the game stopped at start with the code 00000053 ([#1](../../issues/1)). SAROO's RAM cartridge cannot
+  answer with Sega's cartridge timing, which the game set; when SAROO is found, the game now keeps SAROO's own timing.
+  Nothing changes with Sega's 4 MB cartridge. Not tested on a SAROO yet: reports are welcome.
+
+### v1.0
+
+- First release.
 
 ## What is in this repository
 
