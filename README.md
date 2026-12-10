@@ -7,7 +7,7 @@ It is a native port, not an emulator: the arcade's 68000 program was translated 
 on a new runtime written for the Saturn's hardware (VDP1, VDP2, SCSP, CD block, both SH-2 CPUs). The whole game is
 there: the six stages, one or two players, the attract mode and the ending.
 
-**Version 1.0.1.**
+**Version 1.0.2.**
 
 ## Get the disc: the patcher
 
@@ -27,9 +27,9 @@ nothing is uploaded. You need:
 The files inside the zips are recognised by their contents (CRC-32), not by their names, so split, merged and older
 sets all work. Each optional set you add becomes a choice of the game's REGION option.
 
-You get `The Punisher (v1.0.1).cue` and 28 tracks, `The Punisher (v1.0.1) (Track 01).bin` (data) to `(Track 28).bin`
+You get `The Punisher (v1.0.2).cue` and 28 tracks, `The Punisher (v1.0.2) (Track 01).bin` (data) to `(Track 28).bin`
 (music), about 670 MB. Every output file is checked against its known CRC-32 as it is written. Chrome and Edge write
-them into a folder `The Punisher (v1.0.1)` where you choose; other browsers download them as one ZIP file with that
+them into a folder `The Punisher (v1.0.2)` where you choose; other browsers download them as one ZIP file with that
 folder in it (not compressed).
 
 Building takes several minutes: the sound effects and an hour of music are made again from the ROMs by a model of
@@ -63,6 +63,14 @@ The patcher also works offline: download the files of the [`docs`](docs) folder 
 Please report problems in [Issues](../../issues).
 
 ## Changes
+
+### v1.0.2
+
+- What the game loads into the cartridge and memory at start is now checked, and loaded again if it came wrong.
+  The same error 00000053 was seen on SAROO in Stage 3 ([#1](../../issues/1)); a damaged load is one possible cause.
+- The error panel now gives more: where the processor stopped, which of the two processors it was, and whether the
+  game's code in the cartridge is still as loaded. A photo of it in an issue helps to find the cause.
+- Nothing changes with Sega's 4 MB cartridge, apart from a little more loading time at start.
 
 ### v1.0.1
 

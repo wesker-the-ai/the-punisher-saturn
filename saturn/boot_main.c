@@ -102,6 +102,20 @@ static u8 region_file[PUNISHER_REGION_FILE_BYTES];static u32 region_lba;   /* RE
  * the time from handing a picture to the slave until it is on screen,
  * [50] pictures not made because the slave was busy, [51] pictures made. */
 volatile u32 boot_diag[52]={0x50423635};
+/* SH-2 exceptions (illegal instruction 4, illegal slot 6, address error 9; +16 on the slave): the stubs below take the
+ * PC the processor stacked. The slave only leaves it here; the master shows it at its next interrupt. */
+volatile u32 slave_fault[2];
+static void fault_report(u32 pc,u32 kind) __attribute__((noreturn));
+void fault_c(u32 pc,u32 kind);
+extern void fault_m4(void),fault_m6(void),fault_m9(void),fault_s4(void),fault_s6(void),fault_s9(void);
+__asm__(".text\n.align 2\n"
+    ".global _fault_m4\n_fault_m4: bra 1f\n mov #4,r5\n"
+    ".global _fault_m6\n_fault_m6: bra 1f\n mov #6,r5\n"
+    ".global _fault_m9\n_fault_m9: bra 1f\n mov #9,r5\n"
+    ".global _fault_s4\n_fault_s4: bra 1f\n mov #20,r5\n"
+    ".global _fault_s6\n_fault_s6: bra 1f\n mov #22,r5\n"
+    ".global _fault_s9\n_fault_s9: bra 1f\n mov #25,r5\n"
+    "1: mov.l @r15,r4\n mov.l 2f,r0\n jmp @r0\n nop\n.align 2\n2: .long _fault_c\n");
 volatile u32 boot_hash[HASHES];
 #ifdef PUNISHER_BENCH
 static u32 __attribute__((noinline)) bench(const volatile u32 *data,u32 n){u32 s=0;do{s+=data[n&63];s^=s>>3;}while(--n);return s;}
@@ -561,6 +575,9 @@ static void slave_job(void)
 {
     u16 slow_from=cpu_frt_count_get();(void)slow_from;
     cpu_cache_purge();                  /* the latch and the plan state are read fresh */
+#if defined(PUNISHER_FAULT_TEST)&&PUNISHER_FAULT_TEST==2
+    {static unsigned jobs;if(++jobs==600)__asm__ volatile(".word 0xfffd");}   /* tests: an illegal instruction on the slave */
+#endif
 #ifdef PUNISHER_MENU
     if(latch_fit)latch_fix();
 #endif
@@ -1220,6 +1237,10 @@ static void boot_hook(void)
     if(k_irqs<HASHES)boot_hash[k_irqs]=h;
 #endif
     boot_diag[2]=k_irqs+1;
+    if(*UNCACHED(volatile u32,slave_fault[1]))fault_report(slave_fault[0],slave_fault[1]);
+#if defined(PUNISHER_FAULT_TEST)&&PUNISHER_FAULT_TEST==1
+    if(k_irqs==600)__asm__ volatile(".word 0xfffd");   /* tests: an illegal instruction on the master */
+#endif
     boot_diag[8]=board.unknown_reads;boot_diag[9]=board.unknown_writes;boot_diag[10]=board.last_unknown;
     /* The lowest bytes of every native stack must still hold their fill: a
      * stack that reached them has run into its neighbour. */
@@ -1401,6 +1422,30 @@ static void cart_warning(int bad)
  * that value is put back after dram_cart_init. Without SAROO the read is answered by the CD block's chip select (no
  * register there) and nothing else changes: Sega's cartridge keeps Sega's timing. */
 volatile u32 saroo_found;
+/* What CODE.BIN, ROM.BIN and GFX.BIN must give once in memory, written into A.BIN by build_boot.py ("SUM1" in the first
+ * word then; a build without it checks nothing). A load that does not give it is read again, up to three times: a sector
+ * read wrong or a cartridge write lost (SAROO reads were seen to fail now and then, issue #1). */
+volatile u32 load_sums[4]={0x53554d30u,0,0,0};
+volatile u32 load_retries;
+static u32 sum_words(const volatile u32 *p,u32 bytes,u32 s){u32 n=bytes>>2;while(n--){s=((s<<1)|(s>>31))+*p++;}return s;}
+static u32 cart_sum(u32 offset,u32 bytes,u32 s){return sum_words((const volatile u32 *)(uintptr_t)(0x20000000u|(CART_CODE+offset)),(bytes+3u)&~3u,s);}
+#define LOAD_CHECK(n,value) (load_sums[0]!=0x53554d31u||(value)==load_sums[n])
+/* The fault panel: 53 (S), the PC, interrupts served, the exception (above), and whether the translated code in the
+ * cartridge still sums as loaded (0 yes, 1 no, 2 not known). */
+static void fault_report(u32 pc,u32 kind)
+{
+    u32 check=load_sums[0]==0x53554d31u&&code_bytes?(cart_sum(0,code_bytes,0)!=load_sums[1]):2u;
+    boot_diag[3]=(u32)(uintptr_t)"SH-2 exception";boot_diag[4]=pc;boot_diag[1]=3;
+#ifdef PUNISHER_VIDEO
+    if(screen_ready){uint32_t rows[5];rows[0]='S';rows[1]=pc;rows[2]=boot_diag[2];rows[3]=kind;rows[4]=check;punisher_screen_report(rows,5);}
+#endif
+    for(;;)__asm__ volatile("nop");
+}
+void fault_c(u32 pc,u32 kind)
+{
+    if(kind>=16u){*UNCACHED(volatile u32,slave_fault[0])=pc;*UNCACHED(volatile u32,slave_fault[1])=kind;for(;;)__asm__ volatile("nop");}
+    fault_report(pc,kind);
+}
 static int load_all(void)
 {
     unsigned i;
@@ -1416,15 +1461,31 @@ static int load_all(void)
      if(bad){cart_warning(1);return 0x21;}}
     if(region_lba&&!read_bytes(region_lba,sector,2048))memcpy(region_file,sector,sizeof region_file);
     if(code_bytes>CART_ROM_OFFSET||(u32)(uintptr_t)__cart_code_end-CART_CODE>CART_ROM_OFFSET)return 0x22;
-    if(load_to_cart(code_lba,0,code_bytes))return 0x23;
-    for(i=0;i<16;i++)if(read_bytes(rom_lba+i*32,rom_low[i],65536))return 0x24;
-    if(load_to_cart(rom_lba+16*32,CART_ROM_OFFSET,8*65536))return 0x25;
+    for(i=0;;i++){
+        if(load_to_cart(code_lba,0,code_bytes))return 0x23;
+#ifdef PUNISHER_RETRY_TEST
+        if(!i)((volatile u8 *)0x22400000u)[100]^=1;     /* tests: the first load of the code comes back wrong */
+#endif
+        if(LOAD_CHECK(1,cart_sum(0,code_bytes,0)))break;
+        load_retries++;if(i>=3u)return 0x2d;
+    }
+    {unsigned tries;for(tries=0;;tries++){u32 s=0;
+        for(i=0;i<16;i++)if(read_bytes(rom_lba+i*32,rom_low[i],65536))return 0x24;
+        if(load_to_cart(rom_lba+16*32,CART_ROM_OFFSET,8*65536))return 0x25;
+        for(i=0;i<16;i++)s=sum_words((const volatile u32 *)rom_low[i],65536,s);
+        if(LOAD_CHECK(2,cart_sum(CART_ROM_OFFSET,8*65536,s)))break;
+        load_retries++;if(tries>=3u)return 0x2e;
+    }}
 #ifdef PUNISHER_VIDEO
     /* The packed graphics end where the ROM pages begin. */
     {u32 room=(pack_bytes+2047u)&~2047u,offset=CART_ROM_OFFSET-room;
      if(room>CART_ROM_OFFSET||code_bytes>offset||(u32)(uintptr_t)__cart_code_end-CART_CODE>offset)return 0x26;
      if(code_bytes>CART_SPARE||(u32)(uintptr_t)__cart_code_end-CART_CODE>CART_SPARE||offset<CART_SPARE+0x20000u)return 0x2a;
-     if(load_to_cart(pack_lba,offset,pack_bytes))return 0x27;
+     for(i=0;;i++){
+         if(load_to_cart(pack_lba,offset,pack_bytes))return 0x27;
+         if(LOAD_CHECK(3,cart_sum(offset,pack_bytes,0)))break;
+         load_retries++;if(i>=3u)return 0x2f;
+     }
      {const u8 *pack=(const u8 *)(uintptr_t)(CART_CODE+offset);u32 block=((u32)pack[4]<<24)|((u32)pack[5]<<16)|((u32)pack[6]<<8)|pack[7],blocks=((u32)pack[8]<<24)|((u32)pack[9]<<16)|((u32)pack[10]<<8)|pack[11];
      if(((uintptr_t)pack&3u)||block<256||block>STORE_CACHE_BYTES||blocks>sizeof store_slot)return 0x29;
      store_pack=pack;store_block=block;
@@ -1458,7 +1519,6 @@ static void count_vblank(void *work)
 #ifdef PUNISHER_VIDEO
 static void blank_begins(void *work){(void)work;punisher_screen_blank();}
 #endif
-static void cpu_fault(void){boot_fail("SH-2 exception (address error or illegal instruction)",0);}
 void user_init(void)
 {
     vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE,VDP2_TVMD_HORZ_NORMAL_B,VDP2_TVMD_VERT_224);
@@ -1479,9 +1539,12 @@ void user_init(void)
 #ifdef PUNISHER_VIDEO
     vdp_sync_vblank_in_set(blank_begins,0);
 #endif
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_CPU_ADDRESS_ERROR,cpu_fault);
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_INSTRUCTION,cpu_fault);
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_SLOT,cpu_fault);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_CPU_ADDRESS_ERROR,fault_m9);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_INSTRUCTION,fault_m4);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_SLOT,fault_m6);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE+CPU_INTC_INTERRUPT_CPU_ADDRESS_ERROR,fault_s9);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE+CPU_INTC_INTERRUPT_ILLEGAL_INSTRUCTION,fault_s4);
+    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE+CPU_INTC_INTERRUPT_ILLEGAL_SLOT,fault_s6);
 }
 /* Everything the game and its kernel keep, as at power on. Also after A+B+C+Start. */
 #ifdef PUNISHER_MENU
@@ -1565,6 +1628,9 @@ int main(void)
     error=find_files();
     if(!error)error=load_all();
     if(error){boot_diag[5]=(u32)error;boot_fail("load",(u32)error);}
+#ifdef PUNISHER_RETRY_TEST
+    if(load_retries!=1u||load_sums[0]!=0x53554d31u){boot_diag[5]=0x7e57;boot_fail("retry test",load_retries);}
+#endif
 #ifdef PUNISHER_VIDEO
     if(punisher_video_init(&video,punisher_screen_vram2(),punisher_screen_cram(),punisher_screen_textures(),
         punisher_screen_cluts(),PUNISHER_SCREEN_SPRITE_TILES,graphics,0))boot_fail("video init",0);

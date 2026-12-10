@@ -8,7 +8,7 @@ to CODE.BIN; A.BIN holds the runtime. The program ROM goes to ROM.BIN
 Example, from punisher-work/:
   python tools/build_boot.py --toolchain <gnu-sh> --lift work/host62/build --out work/boot65/build --date 20261204
 """
-import argparse,hashlib,json,os,shutil,subprocess,sys
+import argparse,hashlib,json,os,shutil,struct,subprocess,sys
 from pathlib import Path
 from make_preview_iso import make_iso
 root=Path(__file__).resolve().parents[1]
@@ -232,6 +232,16 @@ pack=a.video.read_bytes() if a.video else b''
 room=0x380000-((len(pack)+2047)&~2047)
 assert code<=room,f'Translated code ({code}) and packed graphics ({len(pack)}) do not fit before the ROM pages in the cartridge'
 assert binary<0x100000,'A.BIN is not the high-RAM image alone'
+# The sums boot_main.c checks after loading (load_sums): CODE.BIN, ROM.BIN and GFX.BIN as big-endian words, rotate and add.
+def words_sum(data,s=0):
+    data=data+bytes(-len(data)%4)
+    for (w,) in struct.iter_unpack('>I',data):s=(((s<<1)|(s>>31))+w)&0xffffffff
+    return s
+if '_load_sums' in sy:
+    image=bytearray((out/'A.BIN').read_bytes());at=sy['_load_sums']-0x06004000
+    assert image[at:at+16]==struct.pack('>4I',0x53554d30,0,0,0),'load_sums not where A.BIN should have it'
+    image[at:at+16]=struct.pack('>4I',0x53554d31,words_sum((out/'CODE.BIN').read_bytes()),words_sum(a.program.read_bytes()),words_sum(pack) if pack else 0)
+    (out/'A.BIN').write_bytes(bytes(image))
 ipdir=toolchain/'share/yaul/ip';ip=(ipdir/'ip.sx').read_text()
 values={'VERSION':a.disc_version,'RELEASE_DATE':a.date,'AREAS':'JTUBKAEL'.ljust(10),'PERIPHERALS':'J'.ljust(16),'TITLE':a.title.ljust(112),'MASTER_STACK_ADDR':'0x060ff000','SLAVE_STACK_ADDR':SLAVE_STACK,'1ST_READ_ADDR':'0x06004000','1ST_READ_SIZE':'0'}
 for key,val in values.items():ip=ip.replace('$'+key,val)
