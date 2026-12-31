@@ -66,7 +66,7 @@ static void rasterise(void)
             const PunisherVideoPlane *p=&frame.plane[n];
             unsigned wx,wy,width,index,page,columns,size,entry,u,w,pen;uint32_t at,name;
             if(!p->enabled||p->priority<=best)continue;
-            wx=x+p->scroll_x+(p->line_scroll?vram2[(PUNISHER_VIDEO_LINES+y*4)/2]&0x7ffu:0);wy=y+p->scroll_y;
+            wx=x+p->scroll_x+(p->line_scroll?vram2[(frame.lines+y*4)/2]&0x7ffu:0);wy=y+p->scroll_y;
             width=p->plane_2x2?1024:512;wx&=width*2-1;wy&=width*2-1;
             index=(wy/width)*2+wx/width;wx%=width;wy%=width;
             page=(wy/512)*(p->plane_2x2?2:1)+wx/512;wx%=512;wy%=512;

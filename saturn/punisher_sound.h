@@ -8,10 +8,10 @@
  * both, and the tables this file reads at the start of SCSP RAM).
  *
  *   FF00  everything stops          FF05  the music stops
- *   FF02  looping effects stop      FF07  the music fades out (about 2 s)
+ *   FF02  one track goes silent     FF07  the music fades out (in one or two seconds)
  *   a music code replaces the music; an effect code restarts that effect if it
- *   is still sounding, otherwise it takes a free voice (or the one nearest
- *   its end).
+ *   is still sounding, and takes its fixed tracks from the others by priority,
+ *   as on the arcade (punisher_sound.c, tracks_free).
  * Measured on the arcade sound board in MAME (analysis/avance_81.md).
  *
  * The SCSP driver core and the CD commands follow saturn/audio/sat_scsp.c and
@@ -34,12 +34,14 @@ void punisher_sound_packet(const uint8_t *shared);
 void punisher_sound_frame(void);
 /* [0] packets [1] effects started [2] voices taken from a sounding effect [3] codes without sound
  * [4] queue overflows [5] CD commands sent [6] musics started [7] last code [8] musics asked for again by the watch
- * [9] last drive report (status<<8|track) [10] free [11] sets of effects loaded. */
-extern volatile uint32_t punisher_sound_diag[12];
+ * [9] last drive report (status<<8|track) [10] free [11] sets of effects loaded [12] effects without a track of their own. */
+extern volatile uint32_t punisher_sound_diag[13];
 /* Pause of the Saturn version: silence and the CD held, then both back. Taken at the next vertical blank. */
 void punisher_sound_pause(int on);
 /* As the game's FF00, for a reset: taken at the next vertical blank. */
 void punisher_sound_quiet(void);
+/* Whether an effect that ends by itself is still sounding, or about to. */
+int punisher_sound_sounding(void);
 /* The menu's sound test: this code (a music or an effect of the set loaded) sounds from the next frame, pause or not. */
 void punisher_sound_test(unsigned code);
 /* Which voices sound, whatever the game asks for: the game picks the code by its region byte (0x22-0x2F Japan,

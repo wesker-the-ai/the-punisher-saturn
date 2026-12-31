@@ -85,6 +85,7 @@ def native(address,bytes_):
     base=core.retro_get_memory_data(2);at=address-0x06000000+0x100000 if address>=0x06000000 else address-0x00200000
     raw=C.string_at(base+at,bytes_);result=bytearray(bytes_);result[0::2]=raw[1::2];result[1::2]=raw[0::2];return bytes(result)
 def diag():return struct.unpack('>52I',native(sy['_boot_diag'],208))
+still_range=[int(x) for x in os.environ['PUNISHER_STILL_RANGE'].split(':')] if os.environ.get('PUNISHER_STILL_RANGE') else None   # every frame from one to another, besides --still-every
 started=time.time();musics_seen=0;music_frames=[];d=(0,)*52;first=None;samples=[];slot_samples=[];frame=0;inputs_seen={}
 for frame in range(200000):
     core.retro_run();d=diag()
@@ -105,6 +106,7 @@ for frame in range(200000):
         samples.append((t,d[2],d[11],d[22],d[20],d[36]))
         if '_slot_entries' in sy:slot_samples.append(struct.unpack('>32I',native(sy['_slot_ticks'],64)+native(sy['_slot_entries'],64)))
     if a.still_every and t and t%a.still_every==0:still(f'frame-{t:06d}.png')
+    if still_range and still_range[0]<=t<=still_range[1]:still(f'frame-{t:06d}.png')
     if d[1]==3 or t>=a.run:break
 for _ in range(4):core.retro_run()   # a stop report needs a few frames to reach the screen
 still('last.png')

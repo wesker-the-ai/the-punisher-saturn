@@ -34,7 +34,7 @@ function smMono(pcm, from, count, mode) {      // frames from..from+count; past 
   const m = new Float64Array(count), frames = pcm.length >> 1;
   for (let i = 0; i < count; i++) {
     const f = from + i;
-    if (f >= 0 && f < frames) m[i] = mode === 0 ? pcm[2 * f] + pcm[2 * f + 1] : pcm[2 * f];
+    if (f >= 0 && f < frames) m[i] = mode === 0 ? pcm[2 * f] + pcm[2 * f + 1] : pcm[2 * f + (mode === 2 ? 1 : 0)];
   }
   return m;
 }

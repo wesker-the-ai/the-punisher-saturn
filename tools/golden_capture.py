@@ -18,6 +18,8 @@ p.add_argument('--out',required=True,type=Path)
 p.add_argument('--frames',type=int,default=3000)
 p.add_argument('--route',type=Path);p.add_argument('--fuzz',type=int,help='Seed for a generated play route')
 p.add_argument('--players',type=int,default=1,choices=[1,2])
+p.add_argument('--poke',default='',help='irq:address:hexbytes[,...]: writes to work RAM on entry to those interrupts (tools/mame/golden_poke.lua); replay with PUNISHER_GOLD_POKE set to the same')
+p.add_argument('--snap',type=int,default=0,help='with --poke: a snapshot every N frames, for tools/picture_compare.py')
 a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 sys.path.insert(0,str(a.kit/'tools'));import cfg
 c=cfg.load(str(a.config))
@@ -49,11 +51,11 @@ env=dict(os.environ,CPS2SAT_OUT=(out/'golden.bin').as_posix(),CPS2SAT_IRQ_TAP=f'
     CPS2SAT_OBJ='0x900000,0x30000',CPS2SAT_DELTA='1',CPS2SAT_MAXIRQ=str(a.frames+10),
     CPS2SAT_IO=';'.join(f'{lo:#x}-{hi:#x}' for lo,hi in cfg.get(c,'ram.io_ranges')),
     CPS2SAT_ROUTE=route.as_posix(),CPS2SAT_ROUTE_BITS=';'.join(f'{t}|{f}' for t,f in cfg.get(c,'inputs.route_bits')),
-    CPS2SAT_LAST=str(a.frames))
+    CPS2SAT_LAST=str(a.frames),CPS2SAT_POKE=a.poke,CPS2SAT_SNAP=str(a.snap),CPS2SAT_KIT_GOLDEN=(a.kit/'tools/mame/golden.lua').resolve().as_posix())
 cmd=[str(a.mame.resolve()),'punisher','-rompath',str(a.rompath.resolve()),'-noreadconfig','-video','none','-sound','none','-nothrottle','-skip_gameinfo','-autoboot_delay','0',
     '-keyboardprovider','none','-mouseprovider','none','-joystickprovider','none','-lightgunprovider','none',
-    '-nvram_directory',str(out/'nvram'),'-cfg_directory',str(out/'cfg'),'-state_directory',str(out/'sta'),
-    '-autoboot_script',str((a.kit/'tools/mame/golden.lua').resolve())]
+    '-nvram_directory',str(out/'nvram'),'-cfg_directory',str(out/'cfg'),'-state_directory',str(out/'sta'),'-snapshot_directory',str(out/'snap'),
+    '-autoboot_script',str((Path(__file__).resolve().parent/'mame/golden_poke.lua') if a.poke or a.snap else (a.kit/'tools/mame/golden.lua').resolve())]
 with (out/'stdout.txt').open('w') as log:result=subprocess.run(cmd,cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=max(600,a.frames))
 io=(out/'golden.bin.io.txt')
 info=dict(mame_exit=result.returncode,frames=a.frames,golden_bytes=(out/'golden.bin').stat().st_size,irqs=io.read_text().count('V\n'),io_bytes=io.stat().st_size,players=a.players,fuzz=a.fuzz)

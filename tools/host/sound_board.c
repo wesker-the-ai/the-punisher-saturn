@@ -430,11 +430,21 @@ static void load(const char *path,u8 *to,size_t size)
     FILE *f=fopen(path,"rb");if(!f||fread(to,1,size,f)!=size){fprintf(stderr,"cannot read %s\n",path);exit(1);}fclose(f);
 }
 static int dbg,released;static u64 release_at=60000000;
+/* The program keeps 0x40 bytes per track (a voice of the chip) at 0xF200: +2 in use, +0x32 its priority. */
+static FILE *tracks;
+static void track_changes(void)
+{
+    static u8 was[16][2];int n;
+    for(n=0;n<16;n++){
+        const u8 *t=ram2+0x200+n*0x40;
+        if(t[2]!=was[n][0]||t[0x32]!=was[n][1]){was[n][0]=t[2];was[n][1]=t[0x32];if(recording)fprintf(tracks,"%.4f %d %d %d\n",(double)now/120000000.0-sent_at,n,t[2],t[0x32]);}
+    }
+}
 static void run(double seconds)
 {
     static u64 next_irq=480000;u64 until=now+(u64)(seconds*120000000.0);
     while(now<until){
-        if(now>=next_irq){irq_line=1;next_irq+=480000;}
+        if(now>=next_irq){irq_line=1;next_irq+=480000;if(tracks)track_changes();}
         if(!released&&now>=release_at){released=1;memset(ram1,0xff,sizeof ram1);ram1[0xffd]=0x88;}   /* the 68000, once it has started */      /* 250 Hz, held until taken */
         if(dbg){dbg--;fprintf(stderr,"%04x %02x%02x%02x A%02x F%02x BC%04x DE%04x HL%04x SP%04x\n",PC,rop(PC),rb(PC+1),rb(PC+2),rA,rF,BC(),DE(),HL(),SP);}
         now+=(u64)step()*15u;
@@ -448,16 +458,18 @@ static void send(unsigned code,const u8 *b)
 }
 int main(int argc,char **argv)
 {
-    const char *program=0,*sample_path=0,*dsp_path=0,*trace_path=0,*raw_path=0,*bytes=0;unsigned code=0;double seconds=10,boot=11.7376;int i;
+    const char *program=0,*sample_path=0,*dsp_path=0,*trace_path=0,*raw_path=0,*bytes=0,*list_path=0;unsigned code=0;double seconds=10,boot=11.7376;int i;
     u8 packet[9]={0,0,0,0x10,0,0,0,0,0},dspfile[0x2000];FILE *f;long size;
     for(i=1;i<argc;i++){
         if(!strcmp(argv[i],"--program")&&i+1<argc)program=argv[++i];else if(!strcmp(argv[i],"--samples")&&i+1<argc)sample_path=argv[++i];
         else if(!strcmp(argv[i],"--dsp")&&i+1<argc)dsp_path=argv[++i];else if(!strcmp(argv[i],"--trace")&&i+1<argc)trace_path=argv[++i];
         else if(!strcmp(argv[i],"--raw")&&i+1<argc)raw_path=argv[++i];else if(!strcmp(argv[i],"--code")&&i+1<argc)code=(unsigned)strtoul(argv[++i],0,16);
         else if(!strcmp(argv[i],"--seconds")&&i+1<argc)seconds=atof(argv[++i]);else if(!strcmp(argv[i],"--boot")&&i+1<argc)boot=atof(argv[++i]);
-        else if(!strcmp(argv[i],"--bytes")&&i+1<argc)bytes=argv[++i];else if(!strcmp(argv[i],"--release")&&i+1<argc)release_at=(u64)(atof(argv[++i])*120000000.0);else{fprintf(stderr,"unknown option %s\n",argv[i]);return 2;}
+        else if(!strcmp(argv[i],"--bytes")&&i+1<argc)bytes=argv[++i];else if(!strcmp(argv[i],"--list")&&i+1<argc)list_path=argv[++i];
+        else if(!strcmp(argv[i],"--tracks")&&i+1<argc)tracks=fopen(argv[++i],"w");
+        else if(!strcmp(argv[i],"--release")&&i+1<argc)release_at=(u64)(atof(argv[++i])*120000000.0);else{fprintf(stderr,"unknown option %s\n",argv[i]);return 2;}
     }
-    if(!program||!sample_path||!dsp_path){fprintf(stderr,"usage: sound_board --program F --samples F --dsp F --code HEX --seconds N [--trace F] [--raw F]\n");return 2;}
+    if(!program||!sample_path||!dsp_path){fprintf(stderr,"usage: sound_board --program F --samples F --dsp F --code HEX | --list F --seconds N [--trace F] [--raw F] [--tracks F]\n");return 2;}
     if(bytes){unsigned b[9];if(sscanf(bytes,"%x %x %x %x %x %x %x %x %x",b,b+1,b+2,b+3,b+4,b+5,b+6,b+7,b+8)==9)for(i=0;i<9;i++)packet[i]=(u8)b[i];}
     load(program,rom_file,sizeof rom_file);decode();
     load(dsp_path,dspfile,sizeof dspfile);for(i=0;i<0x1000;i++)dsp_rom[i]=(u16)(dspfile[2*i]|dspfile[2*i+1]<<8);
@@ -470,11 +482,25 @@ int main(int argc,char **argv)
     if(trace_path)trace=fopen(trace_path,"w");
     if(raw_path)raw=fopen(raw_path,"wb");
     run(boot);send(0xff00,0);run(0.67072);
+    if(list_path){                         /* several, as a game asks for them: each line a time in seconds from the first, the code and its nine bytes */
+        char line[256];double at,last=0;unsigned c,b[9];int n=0;
+        f=fopen(list_path,"r");if(!f){fprintf(stderr,"cannot read %s\n",list_path);return 1;}
+        while(fgets(line,sizeof line,f)){
+            if(sscanf(line,"%lf %x %x %x %x %x %x %x %x %x %x",&at,&c,b,b+1,b+2,b+3,b+4,b+5,b+6,b+7,b+8)!=11)continue;
+            if(n++)run(at-last);else{sent_at=(double)now/120000000.0;recording=1;}
+            for(i=0;i<9;i++)packet[i]=(u8)b[i];
+            send(c,packet);code=c;last=at;if(trace)fprintf(trace,"%.6f send %04x\n",(double)now/120000000.0,c);
+        }
+        fclose(f);
+    }else{
     send(code,packet);sent_at=(double)now/120000000.0;recording=1;
     if(trace)fprintf(trace,"%.6f send %04x\n",sent_at,code);
+    }
     {u32 before=writes;run(seconds);if(trace)fprintf(trace,"%.6f end %u\n",(double)now/120000000.0,writes);
      printf("{\"code\":\"%04x\",\"seconds\":%.3f,\"writes_before_send\":%u,\"writes_after_send\":%u,\"packet_taken\":%d,\"pc\":\"%04x\"}\n",code,seconds,before,writes-before,ram1[15]!=0,PC);}
     if(trace)fclose(trace);
     if(raw)fclose(raw);
+    if(tracks)fclose(tracks);
+    if(getenv("SB_RAM")&&(f=fopen(getenv("SB_RAM"),"wb"))){fwrite(ram1,1,sizeof ram1,f);fwrite(ram2,1,sizeof ram2,f);fclose(f);}   /* the board's two memories, to study its program */
     return 0;
 }

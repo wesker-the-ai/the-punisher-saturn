@@ -2,6 +2,7 @@
 #include <yaul.h>
 #include "punisher_sound.h"
 
+#ifndef PUNISHER_SOUND_HOST        /* tools/host/sound_check.c puts plain memory there */
 #define RAM16(o) (*(volatile uint16_t *)(0x25A00000u+(o)))
 #define SLOT(n,r) (*(volatile uint16_t *)(0x25B00000u+0x20u*(n)+(r)))
 #define MIXER (*(volatile uint16_t *)0x25B00400u)
@@ -10,6 +11,7 @@
 #define CD_CR2 (*(volatile uint16_t *)0x2589001cu)
 #define CD_CR3 (*(volatile uint16_t *)0x25890020u)
 #define CD_CR4 (*(volatile uint16_t *)0x25890024u)
+#endif
 #define HIRQ_CMOK 0x0001u
 #define KEY_EXECUTE 0x1000u
 #define KEY_ON 0x0800u
@@ -19,22 +21,35 @@
 #define CLIPS 0x30u
 #define VOICES 14u                  /* slots 0..13; 16 and 17 carry the CD audio level */
 #define QUEUE 16u
-#define FADE_STEP (0xffffu/120u)    /* FF07: silent in two seconds */
+#define TWICE 8u                    /* 3 dB in steps of the slot's level */
+#ifndef PUNISHER_VOICE_ATTR
+#define PUNISHER_VOICE_ATTR __attribute__((section(".cart_data"),aligned(4)))
+#endif
+#include "punisher_voices_data.h"
 
-volatile uint32_t punisher_sound_diag[12];
+volatile uint32_t punisher_sound_diag[13];
 /* A voice is keyed on only if its slot has been keyed off since a frame before: on the console the SCSP looks at the
  * keys once per sample, and a key off and on inside one sample does not restart the voice (emulators restart it).
- * left: frames of sound to go; rest: frames until the slot can be keyed on; next: code waiting for that (0xffff none). */
-static struct{uint16_t code,left,next;uint8_t loop,rest,next_position;}voice[VOICES];
+ * left: frames of sound to go; rest: frames until the slot can be keyed on; next: code waiting for that (0xffff none).
+ * tracks, priority: what it holds, sounding or waiting, of the arcade's voices (below), and held for how many frames
+ * more; tl: its level; twice: it holds the second half of its tracks too, and sounds 3 dB louder for that. */
+static struct{uint32_t tracks;uint16_t code,left,next,held;uint8_t loop,rest,next_position,priority,tl,twice;}voice[VOICES];
+#define FREE(n) (!voice[n].left&&!voice[n].loop&&voice[n].next==0xffffu)
 static volatile uint16_t queue[QUEUE][2];
 static volatile uint8_t queue_in,queue_out;
 static uint16_t clips,musics,command[4];
 static uint8_t ready,want,music_on,muted,level_now;
-static uint32_t fade_level;
+static uint32_t fade_level,fade_step;
 static uint8_t fading;
 /* The music that should be sounding, for the watch on the drive and to start it again after a set of effects is loaded. */
 static uint16_t play_command[4];static uint8_t track_now,once_now,seen_play,watch,idle;
 static volatile uint8_t hold;          /* 1 asked to fall silent, 2 silent (SCSP RAM may be rewritten) */
+int punisher_sound_sounding(void)
+{
+    unsigned n;
+    for(n=0;n<VOICES;n++)if((*(volatile uint16_t *)&voice[n].left&&!voice[n].loop)||*(volatile uint16_t *)&voice[n].next!=0xffffu)return 1;
+    return 0;
+}
 static volatile uint8_t pause_wanted,pause_now,quiet_wanted;   /* pause_wanted: 1 pause, 2 resume */
 void punisher_sound_pause(int on){if(ready)pause_wanted=(uint8_t)(on?1:2);}
 static volatile uint8_t music_asked;   /* a music since the last punisher_sound_quiet */
@@ -61,8 +76,8 @@ static uint8_t voices_ja;
 void punisher_sound_voices(int japanese){voices_ja=(uint8_t)(japanese!=0);}
 static unsigned voice_code(unsigned code)
 {
-    if(code>=0x22u&&code<=0x2fu)code+=0x8eu;
-    if(code>=0xb0u&&code<=0xbdu&&voices_ja)code-=0x8eu;
+    if(code>=0x22u&&code<=0x30u)code+=0x8eu;
+    if(code>=0xb0u&&code<=0xbeu&&voices_ja)code-=0x8eu;
     return code;
 }
 
@@ -89,6 +104,12 @@ static void cd_level(unsigned level)
     level_now=(uint8_t)level;
     SLOT(16,0x16)=(uint16_t)((level<<5)|0x1fu);   /* left input, hard left */
     SLOT(17,0x16)=(uint16_t)((level<<5)|0x0fu);   /* right input, hard right */
+}
+static unsigned cd_step(uint32_t level)        /* the arcade fades in a straight line; the SCSP has steps of 6 dB: the nearest */
+{
+    unsigned n=7;uint32_t least=46341u;       /* 65536 at -3 dB */
+    while(n&&level<least){n--;least>>=1;}
+    return n;
 }
 static uint16_t last_music,cue_set_music;static int cue_next(void);
 int punisher_sound_start(void)
@@ -117,15 +138,41 @@ void punisher_sound_packet(const uint8_t *shared)
         return;
     }
     if(next==queue_out){punisher_sound_diag[4]++;return;}
-    queue[queue_in][0]=(uint16_t)((shared[1]<<8)|shared[3]);queue[queue_in][1]=shared[15];
+    {
+        /* Bytes 3 and 4 are the step of a fade, byte 4 the track to silence; an effect has its position in byte 7 and
+         * whether it takes twice its tracks in byte 6. */
+        unsigned code=(unsigned)((shared[1]<<8)|shared[3]);
+        queue[queue_in][0]=(uint16_t)code;
+        queue[queue_in][1]=(uint16_t)(code==0xff07u?(shared[7]<<8)|shared[9]:code==0xff02u?shared[9]:(shared[13]<<8)|shared[15]);
+    }
     queue_in=(uint8_t)next;
 }
 static void voice_stop(unsigned n)
 {
     SLOT(n,0)=(uint16_t)((SLOT(n,0)&~KEY_ON)|KEY_EXECUTE);
-    voice[n].left=0;voice[n].loop=0;voice[n].rest=1;voice[n].next=0xffffu;
+    voice[n].left=0;voice[n].loop=0;voice[n].rest=1;voice[n].next=0xffffu;voice[n].tracks=0;
 }
-/* Position 0..0x20 to the SCSP pan: bit 4 puts the sound on the left, the low bits take 3 dB each from the far side. */
+/* The arcade's sound program gives every effect fixed tracks, the voices of its chip, and a priority: an effect takes
+ * a track unless one of higher priority still sounds there, and cuts what does. One that gets no track is not heard.
+ * FF02 silences the track in its byte 4 (always the 11th: the long sounds, a flame, a lift). Measured with its
+ * program running, 5274 pairs of effects without an exception (tools/sound_voices.py writes the table, with the time
+ * each one holds its tracks). Here a clip holds all the parts of an effect: it sounds on while it has any of its tracks. */
+static void tracks_free(uint32_t tracks)
+{
+    unsigned n;
+    for(n=0;n<VOICES;n++){
+        if(!(voice[n].tracks&tracks))continue;
+        voice[n].tracks&=~tracks;
+        if(!voice[n].tracks){voice_stop(n);continue;}
+        if(voice[n].twice){                /* a half of it goes on */
+            voice[n].twice=0;voice[n].tl=(uint8_t)(voice[n].tl>0xffu-TWICE?0xffu:voice[n].tl+TWICE);
+            if(voice[n].left||voice[n].loop)SLOT(n,0x0c)=voice[n].tl;
+        }
+    }
+}
+/* Position 0..0x20 to the SCSP pan: bit 4 puts the sound on the left, the low bits take 3 dB each from the far side. The
+ * level of both sides together goes down with it as on the arcade (within 0.3 dB, 1.5 kHz and up); the bass the arcade
+ * adds at the sides, one channel against the other, is not there. */
 static unsigned pan_word(unsigned position)
 {
     unsigned steps;
@@ -142,17 +189,18 @@ static uint32_t clip_row(unsigned code)
 /* Key on: the slot is off since a frame before. */
 static void voice_start(unsigned pick,unsigned code,unsigned position,uint32_t row)
 {
-    uint32_t start;uint16_t play,samples;
+    uint32_t start;uint16_t play,samples;          /* voice[pick] has its tracks, its priority and its level already */
     start=((uint32_t)RAM16(row+8)<<16)|RAM16(row+10);samples=RAM16(row+6);
     voice[pick].code=(uint16_t)code;voice[pick].loop=(uint8_t)(RAM16(row+2)&1u);voice[pick].left=RAM16(row+12);
-    play=(uint16_t)(PCM8|(voice[pick].loop?LOOP_NORMAL:0)|(start>>16));
+    /* Bit 0: a loop, it sounds until it is stopped. Bit 1: a steady tone kept as a short loop, it ends after its time. */
+    play=(uint16_t)(PCM8|((RAM16(row+2)&3u)?LOOP_NORMAL:0)|(start>>16));
     SLOT(pick,0x00)=play;
     SLOT(pick,0x02)=(uint16_t)start;
     SLOT(pick,0x04)=0;
     SLOT(pick,0x06)=samples;
     SLOT(pick,0x08)=0x001fu|(1u<<5);                     /* attack at once, then hold */
     SLOT(pick,0x0a)=0x001fu;                             /* release at once */
-    SLOT(pick,0x0c)=RAM16(row+2)>>8;                     /* level */
+    SLOT(pick,0x0c)=voice[pick].tl;                      /* level */
     SLOT(pick,0x0e)=0;
     SLOT(pick,0x10)=RAM16(row+4);                        /* rate */
     SLOT(pick,0x12)=0;SLOT(pick,0x14)=0;
@@ -160,23 +208,37 @@ static void voice_start(unsigned pick,unsigned code,unsigned position,uint32_t r
     SLOT(pick,0x00)=(uint16_t)(play|KEY_ON|KEY_EXECUTE);
     punisher_sound_diag[1]++;
 }
-static void effect(unsigned code,unsigned position)
+static void effect(unsigned code,unsigned position,unsigned twice,unsigned force)
 {
-    unsigned n,pick=VOICES,least=0x10000u;uint32_t row=clip_row(code);
+    unsigned n,pick=VOICES,least=0x10000u,priority=5u,made_twice=0,held=0,tl,whole;uint32_t row=clip_row(code),tracks=0x10000u;
     if(!row){punisher_sound_diag[3]++;return;}
+    {unsigned low=0,high=PUNISHER_VOICE_ROWS;
+        while(low<high){
+            unsigned mid=(low+high)>>1;const uint16_t *t=punisher_voice_rows[mid];
+            if(t[0]==code){tracks=t[1];priority=t[2]>>8;held=t[3];made_twice=t[2]&1u;if(force)twice=made_twice;if(twice)tracks=(tracks|(tracks<<1)|(tracks>>15))&0xffffu;break;}
+            if(t[0]<code)low=mid+1;else high=mid;
+        }}
     /* The same effect again restarts it: the old voice goes off, another one starts. */
-    for(n=0;n<VOICES;n++)if(voice[n].code==code){
-        if(voice[n].next==code){voice[n].next_position=(uint8_t)position;return;}
-        if(voice[n].left||voice[n].loop)voice_stop(n);
-    }
-    for(n=0;n<VOICES;n++)if(!voice[n].left&&!voice[n].loop&&!voice[n].rest&&voice[n].next==0xffffu){voice_start(n,code,position,row);return;}
+    for(n=0;n<VOICES;n++)if(!FREE(n)&&(voice[n].next==0xffffu?voice[n].code:voice[n].next)==code)voice_stop(n);
+    whole=tracks;
+    if(!force)for(n=0;n<VOICES;n++)if(voice[n].priority>priority)tracks&=~voice[n].tracks;   /* no tracks: nothing kept */
+    if(!tracks){punisher_sound_diag[12]++;return;}
+    tracks_free(tracks);
+    twice=twice&&tracks==whole;            /* without some of them it is as if it had asked for one of each */
+    tl=RAM16(row+2)>>8;
+    if(twice&&!made_twice)tl=tl>TWICE?tl-TWICE:0u;
+    if(!twice&&made_twice)tl=tl>0xffu-TWICE?0xffu:tl+TWICE;
+    for(n=0;n<VOICES&&pick==VOICES;n++)if(FREE(n)&&!voice[n].rest)pick=n;
     /* None free now: one that is resting takes it next frame, or the voice nearest its end is stopped for it. */
-    for(n=0;n<VOICES;n++)if(!voice[n].left&&!voice[n].loop&&voice[n].next==0xffffu){pick=n;break;}
+    for(n=0;n<VOICES&&pick==VOICES;n++)if(FREE(n))pick=n;
     if(pick==VOICES){
-        for(n=0;n<VOICES;n++)if(!voice[n].loop&&voice[n].next==0xffffu&&voice[n].left&&voice[n].left<least){least=voice[n].left;pick=n;}
-        if(pick==VOICES){punisher_sound_diag[2]++;return;}
-        voice_stop(pick);punisher_sound_diag[2]++;
+        for(n=0;n<VOICES;n++)if(!voice[n].loop&&voice[n].next==0xffffu&&voice[n].left<least){least=voice[n].left;pick=n;}
+        punisher_sound_diag[2]++;
+        if(pick==VOICES)return;
+        voice_stop(pick);
     }
+    voice[pick].tracks=tracks;voice[pick].held=(uint16_t)held;voice[pick].priority=(uint8_t)priority;voice[pick].tl=(uint8_t)tl;voice[pick].twice=(uint8_t)twice;
+    if(!voice[pick].rest){voice_start(pick,code,position,row);return;}
     voice[pick].next=(uint16_t)code;voice[pick].next_position=(uint8_t)position;
 }
 static void cd_command(unsigned cr1,unsigned cr2,unsigned cr3,unsigned cr4)
@@ -272,7 +334,7 @@ void punisher_sound_resume(void)
     unsigned n;
     if(hold!=2)return;
     clips=RAM16(TABLE+6);musics=RAM16(TABLE+8);
-    for(n=0;n<VOICES;n++){voice[n].code=0xffffu;voice[n].next=0xffffu;}
+    for(n=0;n<VOICES;n++){voice[n].code=0xffffu;voice[n].next=0xffffu;voice[n].tracks=0;}
     /* The music starts again, except one that plays once and was already heard playing (the stage clear tune when
      * the next stage loads its effects): on the board it ended long ago, so it stays silent. */
     if(music_on&&once_now)music_on=0;   /* whether or not the watch had seen it playing: on the console it was still heard for a moment at the next stage */
@@ -309,17 +371,18 @@ void punisher_sound_frame(void)
         unsigned code=voice_code(test_wanted-1u);
         test_wanted=0;
         if(pause_now){pause_now=0;MIXER=0x0200u|0xfu;for(n=0;n<VOICES;n++)voice_stop(n);music_stop();}
-        {uint8_t asked=music_asked;if(!music(code))effect(code,0x10u);music_asked=asked;}   /* not a music of the game's */
+        {uint8_t asked=music_asked;if(!music(code))effect(code,0x10u,0,1);music_asked=asked;}   /* not a music of the game's */
     }
     if(menu_closed){menu_closed=0;if(held_music!=0xffffu){unsigned code=held_music;held_music=0xffffu;if(!music_on)music(code);}}
     if(keep_music!=0xffffu&&!--keep_left)keep_music=0xffffu;
     for(n=0;n<VOICES;n++){
         if(voice[n].rest)voice[n].rest--;
-        if(voice[n].left&&!voice[n].loop&&!--voice[n].left){unsigned next=voice[n].next;voice_stop(n);voice[n].next=(uint16_t)next;}   /* ended: key off, ready for the next use */
-        if(!voice[n].rest&&voice[n].next!=0xffffu){unsigned code=voice[n].next;uint32_t row=clip_row(code);voice[n].next=0xffffu;if(row)voice_start(n,code,voice[n].next_position,row);}
+        if(voice[n].left&&!voice[n].loop&&!--voice[n].left)voice_stop(n);   /* ended: key off, ready for the next use */
+        if(voice[n].tracks&&voice[n].held!=0xffffu&&!--voice[n].held)voice[n].tracks=0;   /* the end of the clip rings out without them */
+        if(!voice[n].rest&&voice[n].next!=0xffffu){unsigned code=voice[n].next;uint32_t row=clip_row(code);voice[n].next=0xffffu;if(row)voice_start(n,code,voice[n].next_position,row);else voice[n].tracks=0;}
     }
     while(queue_out!=queue_in){
-        unsigned code=voice_code(queue[queue_out][0]),position=queue[queue_out][1];
+        unsigned code=voice_code(queue[queue_out][0]),more=queue[queue_out][1];
         queue_out=(uint8_t)((queue_out+1u)%QUEUE);
         punisher_sound_diag[0]++;punisher_sound_diag[7]=code;
         if(keep_music!=0xffffu){
@@ -336,17 +399,17 @@ void punisher_sound_frame(void)
             if(m<musics){held_music=(uint16_t)((RAM16(CLIPS+clips*16u+m*4u+2u)&1u)?0xffffu:code);music_asked=1;continue;}
         }
         if(code==0xff00u){for(n=0;n<VOICES;n++)voice_stop(n);music_stop();}
-        else if(code==0xff02u){for(n=0;n<VOICES;n++)if(voice[n].loop)voice_stop(n);}
+        else if(code==0xff02u)tracks_free(1u<<(more&15u));
         else if(code==0xff05u)music_stop();
-        else if(code==0xff07u){if(music_on)fading=1;}
+        else if(code==0xff07u){if(music_on){fading=1;fade_step=more?more:0x222u;}}      /* off its level sixty times a second: 0x0222 two seconds, 0x0444 one */
         else if(code>=0xff00u)punisher_sound_diag[3]++;
-        else if(!music(code))effect(code,position);
+        else if(!music(code))effect(code,more&0xffu,(more>>8)==7u,0);
     }
     if(fading){
-        if(fade_level>FADE_STEP)fade_level-=FADE_STEP;
+        if(fade_level>fade_step)fade_level-=fade_step;
         else{fade_level=0;music_stop();}
     }
     cd_send();
     cd_watch();
-    cd_level(muted?0u:fade_level>>13);
+    cd_level(muted?0u:cd_step(fade_level));
 }

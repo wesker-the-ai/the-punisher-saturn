@@ -24,6 +24,46 @@ const PunPatch = (() => {
     return { man: JSON.parse(new TextDecoder().decode(patch.subarray(8, 8 + n))), body: patch.subarray(8 + n) };
   }
 
+  /* ---------------- the seal: SHA-256 in counter mode, the key from the World program (tools/mkpatch.py) ---------------- */
+  const K256 = new Uint32Array(64), H256 = new Uint32Array(8);
+  { // the constants: 32 bits of the fraction of the cube and square roots of the first primes, with whole numbers only
+    const root = (n, k) => { let lo = 0n, hi = 1n << 40n; const v = BigInt(n) << BigInt(32 * k); while (hi - lo > 1n) { const m = (lo + hi) >> 1n; if (m ** BigInt(k) <= v) lo = m; else hi = m; } return Number(lo & 0xffffffffn); };
+    for (let p = 2, i = 0; i < 64; p++) { let prime = true; for (let d = 2; d * d <= p; d++) if (p % d === 0) { prime = false; break; } if (prime) { K256[i] = root(p, 3); if (i < 8) H256[i] = root(p, 2); i++; } }
+  }
+  const W256 = new Uint32Array(64);
+  function shaBlock(h, m, o) {
+    const w = W256;
+    for (let i = 0; i < 16; i++) w[i] = (m[o + 4 * i] << 24) | (m[o + 4 * i + 1] << 16) | (m[o + 4 * i + 2] << 8) | m[o + 4 * i + 3];
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], b = w[i - 2];
+      w[i] = (w[i - 16] + w[i - 7] + (((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3)) + (((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10))) | 0;
+    }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
+    for (let i = 0; i < 64; i++) {
+      const t = (k + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
+      const u = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
+  }
+  function sha256(bytes) {
+    const n = bytes.length, m = new Uint8Array((n + 72) & ~63), h = H256.slice(), out = new Uint8Array(32), v = new DataView(m.buffer);
+    m.set(bytes); m[n] = 0x80; v.setUint32(m.length - 8, Math.floor(n / 0x20000000)); v.setUint32(m.length - 4, (n * 8) >>> 0);
+    for (let o = 0; o < m.length; o += 64) shaBlock(h, m, o);
+    for (let i = 0; i < 8; i++) for (let k = 0; k < 4; k++) out[4 * i + k] = h[i] >>> (24 - 8 * k);
+    return out;
+  }
+  function unseal(body, saltHex, world) {
+    const label = new TextEncoder().encode('THE PUNISHER SATURN PATCH'), all = new Uint8Array(label.length + 16 + world.length), out = new Uint8Array(body.length), b = new Uint8Array(64), h = new Uint32Array(8);
+    all.set(label); for (let i = 0; i < 16; i++) all[label.length + i] = parseInt(saltHex.substr(2 * i, 2), 16); all.set(world, label.length + 16);
+    b.set(sha256(all)); b[36] = 0x80; b[62] = 1; b[63] = 0x20;      // each block: the key and its number, 36 bytes
+    for (let at = 0, i = 0; at < body.length; at += 32, i++) {
+      b[32] = i & 255; b[33] = (i >> 8) & 255; b[34] = (i >> 16) & 255; b[35] = i >>> 24; h.set(H256); shaBlock(h, b, 0);
+      for (let k = 0; k < 32 && at + k < body.length; k++) out[at + k] = body[at + k] ^ (h[k >> 2] >>> (24 - 8 * (k & 3)));
+    }
+    return out;
+  }
+
   /* ---------------- the ROM sets: any zip, files found by CRC-32 whatever their names ---------------- */
   async function readZips(files, man, inflateRaw, log) {
     const wanted = new Map(), found = new Map();
@@ -183,7 +223,7 @@ const PunPatch = (() => {
     log('Regions on this disc: ' + (regional.length ? regional.map((r) => r[0].toUpperCase()).join(', ') + ' and ETC (World).' : 'World only (no REGION option).'));
 
     await step(0.01, 'Unpacking the patch');
-    const all = await inflateRaw(body), iso = all.subarray(0, man.iso_size), aux = (n) => all.subarray(man.aux[n][0], man.aux[n][0] + man.aux[n][1]);
+    const all = await inflateRaw(man.seal ? unseal(body, man.seal.salt, world) : body), iso = all.subarray(0, man.iso_size), aux = (n) => all.subarray(man.aux[n][0], man.aux[n][0] + man.aux[n][1]);
     iso.set(world, man.fill.rom.at);
     for (const [dst, src, n] of man.fill.copies || []) iso.set(world.subarray(src, src + n), dst);   // the program's bytes inside our own files
     iso.set(regionFile(man, world, regional), man.fill.region.at);
@@ -241,6 +281,6 @@ const PunPatch = (() => {
     await step(1, 'Done');
     return { folder: title, files: files.map(name).concat([title + '.cue']), regions: key };
   }
-  return { crc32, hex8, crcOf, parseHead, readZips, program, graphics, fillGraphics, regionFile, mode1Sector, run };
+  return { sha256, unseal, crc32, hex8, crcOf, parseHead, readZips, program, graphics, fillGraphics, regionFile, mode1Sector, run };
 })();
 if (typeof module !== 'undefined') module.exports = PunPatch;

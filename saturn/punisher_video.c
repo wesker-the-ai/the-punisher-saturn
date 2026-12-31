@@ -52,7 +52,7 @@ int punisher_video_init(PunisherVideo *v,volatile uint16_t *vram2,volatile uint1
 {
     if(!v||!vram2||!cram||!textures||!cluts||!get||!sprite_capacity||sprite_capacity>4094)return -1;
     v->vram2=vram2;v->cram=cram;v->textures=textures;v->cluts=cluts;v->get=get;v->context=context;
-    v->sprite_capacity=sprite_capacity;v->high_layer=3;v->raw_valid=0;v->line_valid=0;
+    v->sprite_capacity=sprite_capacity;v->high_layer=3;v->raw_valid=0;v->line_table=0;memset(v->line_valid,0,sizeof v->line_valid);
     memset(v->raw_bytes,0,sizeof v->raw_bytes);memset(v->palette_dirty,0,sizeof v->palette_dirty);memset(v->cram_dirty,0,sizeof v->cram_dirty);v->refresh=0;
     memset(v->high_mask,0,sizeof v->high_mask);
     flush_cells(v);flush_sprites(v);return 0;
@@ -345,12 +345,17 @@ static int update_core(PunisherVideo *v,const uint8_t *const maps[3],unsigned co
          if(stale)for(i=0;i<PUNISHER_VIDEO_HASH;i++)if((v->cell_key[i]&(1u<<20))&&((stale>>((v->cell_key[i]>>18)&3))&1))v->cell_key[i]=1;
      }}
     /* ---- scroll 2 line positions ---- */
-    {for(i=0;i<224;i++){
-         if(v->line_valid&&v->line_shown[i]==line_x[i])continue;
-         v->line_shown[i]=line_x[i];
-         v->vram2[(PUNISHER_VIDEO_LINES+i*4)/2]=line_x[i];v->vram2[(PUNISHER_VIDEO_LINES+i*4)/2+1]=0;
+    /* Never into the table on screen: written while the beam draws, the lines below it moved to the new position
+     * and the ones above stayed (the picture torn in two), and the columns that come in at the edge showed before
+     * their map entries were there. The table goes on screen with the scroll registers, in the vertical blank. */
+    {unsigned turn=v->line_table+1u<PUNISHER_VIDEO_LINE_TABLES?v->line_table+1u:0u;uint16_t *shown=v->line_shown[turn];
+     volatile uint16_t *to;
+     v->line_table=turn;out->lines=PUNISHER_VIDEO_LINES+turn*PUNISHER_VIDEO_LINE_STEP;to=v->vram2+out->lines/2;
+     for(i=0;i<224;i++){
+         if(v->line_valid[turn]&&shown[i]==line_x[i])continue;
+         shown[i]=line_x[i];to[i*2]=line_x[i];to[i*2+1]=0;
      }
-     v->line_valid=1;}
+     v->line_valid[turn]=1;}
     PROFILE(26);
     /* ---- maps ---- */
     for(pass=0;;pass++){

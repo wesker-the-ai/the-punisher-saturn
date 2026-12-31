@@ -30,7 +30,7 @@ void punisher_clear_fit(uint32_t *cells);
 void punisher_profile_fit(uint32_t *cells,int swap);
 /* The big signs of the player select screen, over the portrait of whoever is not playing: INSERT COIN / FOR nP (one
  * cell outside the 352 pixels on each side) or PRESS / nP START. Each is written again whole inside the picture, the
- * player named "Pn". mode_left, mode_right: PUNISHER_SIGN_KEEP the sign the game wrote, or another one in its place.
+ * player named "nP", as there. mode_left, mode_right: PUNISHER_SIGN_KEEP the sign the game wrote, or another one in its place.
  * swap: the other digit. */
 enum { PUNISHER_SIGN_KEEP, PUNISHER_SIGN_PRESS, PUNISHER_SIGN_INSERT, PUNISHER_SIGN_BLANK };
 void punisher_select_fit(uint32_t *cells,unsigned mode_left,unsigned mode_right,int swap);

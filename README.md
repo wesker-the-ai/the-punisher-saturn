@@ -7,7 +7,7 @@ It is a native port, not an emulator: the arcade's 68000 program was translated 
 on a new runtime written for the Saturn's hardware (VDP1, VDP2, SCSP, CD block, both SH-2 CPUs). The whole game is
 there: the six stages, one or two players, the attract mode and the ending.
 
-**Version 1.0.2.**
+**Version 1.0.3.**
 
 ## Get the disc: the patcher
 
@@ -27,9 +27,9 @@ nothing is uploaded. You need:
 The files inside the zips are recognised by their contents (CRC-32), not by their names, so split, merged and older
 sets all work. Each optional set you add becomes a choice of the game's REGION option.
 
-You get `The Punisher (v1.0.2).cue` and 28 tracks, `The Punisher (v1.0.2) (Track 01).bin` (data) to `(Track 28).bin`
+You get `The Punisher (v1.0.3).cue` and 28 tracks, `The Punisher (v1.0.3) (Track 01).bin` (data) to `(Track 28).bin`
 (music), about 670 MB. Every output file is checked against its known CRC-32 as it is written. Chrome and Edge write
-them into a folder `The Punisher (v1.0.2)` where you choose; other browsers download them as one ZIP file with that
+them into a folder `The Punisher (v1.0.3)` where you choose; other browsers download them as one ZIP file with that
 folder in it (not compressed).
 
 Building takes several minutes: the sound effects and an hour of music are made again from the ROMs by a model of
@@ -51,7 +51,8 @@ The patcher also works offline: download the files of the [`docs`](docs) folder 
 - LANGUAGE (English, Spanish, Japanese: the texts the arcade program already holds) and VOICES (Japan or Export).
   The first time, they follow the language set in the console.
 - REGION (Japan, USA, Hispanic, Etc.), if the disc was made with the regional sets.
-- Button configuration, sound test (MUSIC and SOUNDS).
+- Button configuration and sound test: MUSIC, SOUNDS and SOUND SET, which chooses whose effects SOUNDS goes through: all
+  of them, or only those of the menus or of one stage, as they are played there.
 - SYSTEM MEMORY: saves the settings and the high scores to the console's memory.
 
 ### Known issues
@@ -63,6 +64,26 @@ The patcher also works offline: download the files of the [`docs`](docs) folder 
 Please report problems in [Issues](../../issues).
 
 ## Changes
+
+### v1.0.3
+
+- The background no longer tears when the screen scrolls: the upper part of the picture stayed a frame behind the
+  lower one ([#2](../../issues/2)). It could be seen all through the game, most of all in the ending, in the street
+  with the van, where it also left wrong tiles at the right edge.
+- Clearer sound effects and voices. They had lost much of their treble: next to the arcade's sound board they were 6 dB
+  down at 4 kHz and 11 dB at 8 kHz, and are now within about 2 dB up to 8 kHz.
+- Effects now take the arcade's own sound tracks, with its priorities, so that they cut each other as they do there. The
+  fire of the Guardroids stops when they stop firing, and the lift of the last stage goes quiet when it arrives.
+- Sounds that were missing: several effects were silent in some stages or in all of them, among them the ship's horn in
+  the scene of Stage 3, the bazooka in the one of the last stage, the end of the CONTINUE countdown, GAME OVER, the
+  voice of an extra life, some of the players' moves and weapons, and the confirm sound of the player select screen
+  when starting from Stage 2 or later with Stage Select.
+- The music fades out at the arcade's pace; it used to drop too soon.
+- New option in the sound test, SOUND SET: listen to the effects of the menus or of one stage only.
+- The credits you get for beating the game without continuing, with the whole cast running by, no longer slow down.
+- The player select screen says 1P and 2P, as the arcade does (it said P1 and P2).
+- The patch file is now sealed with the World set's program: it is of no use without your own ROMs. Nothing changes
+  in how the patcher is used.
 
 ### v1.0.2
 
@@ -112,13 +133,17 @@ recipe to make those bytes again from your sets:
 - the sound effects and the music are played by a model of the arcade's sound board (Z80 program, QSound chip),
   then trimmed and resampled: the effects to the Saturn's sound chip, the music to 27 CD audio tracks.
 
+The compressed part of the patch is encrypted with a key made from the 68000 program of `punisher.zip`: without that set
+it cannot be opened.
+
 All of it uses integer arithmetic only, so every machine gets the same files, byte for byte.
 
 ## Credits
 
 - Port: Wesker the AI.
 - [libyaul](https://github.com/yaul-org/libyaul) (MIT license).
-- The 68000 lifter comes from [cps2saturn](https://github.com/lamb2k/cps2saturn) by lamb2k (MIT license; see`n  `translator/LICENSE.cps2saturn`).
+- The 68000 lifter comes from [cps2saturn](https://github.com/lamb2k/cps2saturn) by lamb2k (MIT license; see
+  `translator/LICENSE.cps2saturn`).
 - The model of the sound board follows MAME's QSound high-level emulation (`qsoundhle.cpp`, by superctr and Valley
   Bell) and its Kabuki decryption (kabuki.cpp, by Nicola Salmoria), both under the BSD-3-Clause license. See
   [NOTICE](NOTICE).

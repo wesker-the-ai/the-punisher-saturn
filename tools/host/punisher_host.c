@@ -288,7 +288,17 @@ static void take_irq(u32 pc)
      * stays equal; the flags themselves are restored from the host copy. */
     RAMB[(frame+1)&0xffff]=gold[(frame+1)&0xffff];
     candidates++;
-    if(compare()){memcpy(RAMB+(frame&0xffff),under,6);return;}
+    /* PUNISHER_GOLD_POKE=irq:addr:hexbytes[,...]: the writes tools/mame/golden_poke.lua made in MAME on entry to these
+     * interrupts, made here at the same point; taken back if this is not the place. */
+    {
+        static const char *all_;static int asked_;u16 at_[64];u8 was_[64];unsigned n_=0,bad_;const char *p_;
+        if(!asked_){asked_=1;all_=getenv("PUNISHER_GOLD_POKE");}
+        for(p_=all_;p_&&*p_;){unsigned q=0,ad=0,b;int used=0;
+            if(sscanf(p_,"%u:%x:%n",&q,&ad,&used)>=2&&used&&q==irqs_taken){const char *h=p_+used;while(n_<64u&&sscanf(h,"%2x",&b)==1&&h[0]!=','&&h[1]!=','){at_[n_]=(u16)ad;was_[n_++]=RAMB[ad&0xffffu];RAMB[ad++&0xffffu]=(u8)b;h+=2;if(!*h||*h==',')break;}}
+            p_=strchr(p_,',');if(p_)p_++;}
+        bad_=compare();
+        if(bad_){while(n_){n_--;RAMB[at_[n_]]=was_[n_];}memcpy(RAMB+(frame&0xffff),under,6);return;}
+    }
     io_at++;best_bad=~0u;
     if(gfx_use_path||gfx_trace)gfx_use();
     if(picture_graphics){static int begun;if(!begun){begun=1;if(picture_begin(picture_graphics,picture_dir,picture_snap)||(video_model&&picture_model(video_pack,video_slots,video_every,video_tiles)))fail("cannot set up --picture-graphics",0);}picture_frame(irqs_taken,GFX,board.registers);}
@@ -460,9 +470,21 @@ static void free_hook(void)
     for(i=0;i<0x10000;i+=4)h=(h^be32p(RAMB+i))*16777619u;
     for(i=0;i<0x30000;i+=4)h=(h^be32p(GFX+i))*16777619u;
     if(hash_out)fprintf(hash_out,"%u %08x\n",k_irqs,h);
+    {   /* PUNISHER_GOLD_POKE in the free run: the writes are made after the hash of that interrupt (boot_main.c does the same with PUNISHER_POKE_TEST) */
+        static const char *all_;static int asked_;const char *p_;
+        if(!asked_){asked_=1;all_=getenv("PUNISHER_GOLD_POKE");}
+        for(p_=all_;p_&&*p_;){unsigned q=0,ad=0,b;int used=0;
+            if(sscanf(p_,"%u:%x:%n",&q,&ad,&used)>=2&&used&&q==k_irqs){const char *h_=p_+used;while(h_[0]&&h_[0]!=','&&sscanf(h_,"%2x",&b)==1){RAMB[ad++&0xffffu]=(u8)b;h_+=2;}}
+            p_=strchr(p_,',');if(p_)p_++;}
+    }
     if(free_fuzz){   /* --free-fuzz SEED[,2]: seeded random pad (one or two players), a coin and Start every 300 interrupts */
         static u32 seed;static unsigned hold[2],word[2];unsigned players=0,system=0,p,at=k_irqs%300u;
         static const u8 ways[13]={0,0,1,1,1,2,2,4,8,5,9,6,10},times[10]={1,1,2,3,4,6,8,12,20,30};
+        /* PUNISHER_FUZZ_STYLE, the sum of: 1 hands off outside the levels (scenes seen whole, as a person sees them); 2 Start only every
+         * 6000 interrupts once the game has begun (CONTINUE runs out, game over); 4 hands off 900 of every 2700 interrupts (dialogues inside
+         * the levels). Without it every scene is skipped and every CONTINUE accepted. */
+        static int style=-1;if(style<0)style=getenv("PUNISHER_FUZZ_STYLE")?atoi(getenv("PUNISHER_FUZZ_STYLE")):0;
+        if((style&2)&&k_irqs>=900u)at=k_irqs%6000u;
         if(!seed)seed=free_fuzz*2654435761u|1u;
         for(p=0;p<free_fuzz_players;p++){
             if(!hold[p]){
@@ -475,6 +497,7 @@ static void free_hook(void)
             if(k_irqs>=600u&&at<4u)system|=0x0100u<<p;
             if(k_irqs>=600u&&at>=60u&&at<64u)system|=0x1000u<<p;
         }
+        if(((style&1)&&!((RAMB[0x5acf]==8u||RAMB[0x5acf]==12u)&&!RAMB[0x5ace]))||((style&4)&&k_irqs%2700u<900u))players=0;
         board.players=(uint16_t)~players;board.system=(uint16_t)~system;
     }
     if(ram_out&&k_irqs%ram_every==0)fwrite(RAMB,1,sizeof RAMB,ram_out);{static int asked_;static unsigned at_[16],n_;static u8 was_[16];unsigned w_;if(!asked_){const char *e=getenv("PUNISHER_WATCH");asked_=1;while(e&&*e&&n_<16){at_[n_++]=(unsigned)strtoul(e,0,16)&0xffffu;e=strchr(e,',');if(e)e++;}}for(w_=0;w_<n_;w_++)if(RAMB[at_[w_]]!=was_[w_]){printf("watch %u %04x %02x %02x\n",k_irqs,at_[w_],was_[w_],RAMB[at_[w_]]);was_[w_]=RAMB[at_[w_]];}}   /* PUNISHER_WATCH=5bb9,5f96,...: work RAM bytes (hex), a line whenever one changes (free run) */

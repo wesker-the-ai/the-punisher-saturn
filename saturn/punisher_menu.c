@@ -2,7 +2,7 @@
 enum { MAIN, OPTIONS1, OPTIONS2, STAGES };  /* the last three are pages: left and right on their heading go from one to the next */
 enum { MAIN_ROWS=2 };
 enum { ROW_HEADING, ROW_DIFFICULTY, ROW_LIVES, ROW_EXTEND, ROW_CREDITS, ROW_SELECT, ROW_CHARACTER, ROW_LANGUAGE, ROW_VOICES, ROW_REGION, ROW_EXIT1, OPTION1_ROWS };
-enum { ROW_SPECIAL=1, ROW_ATTACK, ROW_JUMP, ROW_MUSIC, ROW_SOUND, ROW_MEMORY, ROW_EXIT2, OPTION2_ROWS };
+enum { ROW_SPECIAL=1, ROW_ATTACK, ROW_JUMP, ROW_MUSIC, ROW_SOUND, ROW_SET, ROW_MEMORY, ROW_EXIT2, OPTION2_ROWS };
 enum { ROW_STAGE=1, ROW_AREA, ROW_START, ROW_BACK, STAGE_ROWS };   /* the stage select page, after the Mega Drive version: stage, area, go back */
 static const uint8_t stage_areas[7]={3,3,3,4,4,5,1};                /* as punisher_area_count; the bonus stage is one piece */
 enum { SELECTED=2, PLAIN=0 };           /* colour groups of the title screen: white with a blue edge, white */
@@ -13,7 +13,14 @@ void punisher_settings_default(PunisherSettings *s)
 void punisher_menu_open(PunisherMenu *m,const PunisherSettings *s,unsigned stage_select)
 {
     m->screen=MAIN;m->row=0;m->changed=0;m->stage=0;m->area=0;m->stage_at=0;m->stage_select=(uint8_t)(stage_select!=0);m->settings=*s;
-    m->memory_load=0;m->memory_note=0;m->unlocked=0;m->arcade_note=0;m->pages_held=0;m->pages_spoilt=1;m->arcade_count=0;m->stages_at=0;m->stages_idle=0;m->music=m->sound=0;m->musics=m->sounds=m->music_at=m->sound_at=m->play=m->play_sound=0;
+    m->memory_load=0;m->memory_note=0;m->unlocked=0;m->arcade_note=0;m->pages_held=0;m->pages_spoilt=1;m->arcade_count=0;m->stages_at=0;m->stages_idle=0;m->sound_sets=0;m->sets=m->sound_set=0;m->music=m->sound=0;m->musics=m->sounds=m->music_at=m->sound_at=m->play=m->play_sound=0;
+}
+/* The next effect of the list, or the one before, that the set chosen has. */
+static void turn_sound(PunisherMenu *m,int back)
+{
+    unsigned n=m->sounds;
+    do m->sound_at=(uint16_t)((m->sound_at+(back?m->sounds-1u:1u))%m->sounds);
+    while(--n&&m->sound_set&&!((m->sound_sets[m->sound_at]>>(m->sound_set-1u))&1u));
 }
 static void turn_page(PunisherMenu *m,unsigned pressed)
 {
@@ -117,7 +124,11 @@ int punisher_menu_step(PunisherMenu *m,unsigned pressed,unsigned held)
             }   /* no restart: the caller loads the other set of effects */
         }else if(m->row<=ROW_JUMP){uint8_t *b=&s->button[m->row-ROW_SPECIAL];*b=(uint8_t)((*b+(back?PUNISHER_MENU_BUTTONS-1:1))%PUNISHER_MENU_BUTTONS);}
         else if(m->row==ROW_MUSIC&&m->musics)m->music_at=(uint16_t)((m->music_at+(back?m->musics-1u:1u))%m->musics);
-        else if(m->row==ROW_SOUND&&m->sounds)m->sound_at=(uint16_t)((m->sound_at+(back?m->sounds-1u:1u))%m->sounds);
+        else if(m->row==ROW_SOUND&&m->sounds)turn_sound(m,(int)back);
+        else if(m->row==ROW_SET&&m->sounds&&m->sets){       /* the effect stays, if the set has it, to compare one set with another */
+            m->sound_set=(uint8_t)((m->sound_set+(back?m->sets:1u))%(m->sets+1u));
+            if(m->sound_set&&!((m->sound_sets[m->sound_at]>>(m->sound_set-1u))&1u))turn_sound(m,0);
+        }
         else if(m->row==ROW_MEMORY){m->memory_load^=1;m->memory_note=0;}
         return PUNISHER_MENU_STAY;
     }
@@ -210,6 +221,12 @@ void punisher_menu_draw(const PunisherMenu *m,uint32_t *cells,unsigned per_row,u
             if(count)hex4(code,i?m->sound[m->sound_at]:m->music[m->music_at]);
             text(&g,6,14+i*2,i?"SOUNDS":"MUSIC",group);text(&g,24,14+i*2,count?code:"----",group);
             if(group)text(&g,4,14+i*2,"-",SELECTED);
+        }
+        {   /* the effects SOUNDS goes through */
+            static const char *const set[8]={"ALL","MENU","STAGE 1","STAGE 2","STAGE 3","STAGE 4","STAGE 5","LAST STAGE"};
+            unsigned group=m->row==ROW_SET?SELECTED:PLAIN;
+            text(&g,6,18,"SOUND SET",group);text(&g,24,18,m->sounds?set[m->sound_set&7u]:"----",group);
+            if(group)text(&g,4,18,"-",SELECTED);
         }
         {   /* the console's memory: settings and the score table */
             static const char *const note[6]={"","OK","NO DATA","NO SPACE","FAILED","NO MEMORY"};

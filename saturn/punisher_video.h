@@ -26,7 +26,9 @@ enum {
     PUNISHER_VIDEO_MAP2=0x44000,        /* scroll 2: one plane of 2x2 pages */
     PUNISHER_VIDEO_MAP3=0x48000,        /* scroll 3: four planes of 2x2 pages */
     PUNISHER_VIDEO_MAP_HIGH=0x58000,    /* copy above the sprites: up to four planes */
-    PUNISHER_VIDEO_LINES=0x68000        /* 224 line scroll entries of 4 bytes */
+    PUNISHER_VIDEO_LINES=0x68000,       /* line scroll tables: 224 entries of 4 bytes each */
+    PUNISHER_VIDEO_LINE_TABLES=3,       /* used in turn: one on screen, one waiting for the vertical blank, one being written */
+    PUNISHER_VIDEO_LINE_STEP=0x800      /* from one to the next; the back colour is after the first (punisher_screen.h) */
 };
 /* Bytes at `offset` of the original graphics file, readable up to the end
  * of the element (64, 128 or 512 bytes). 0 if unavailable. */
@@ -48,6 +50,7 @@ typedef struct {
     PunisherVideoPlane plane[4];        /* NBG0..NBG3 */
     uint8_t sprite_priority;
     uint16_t back;                      /* RGB555 */
+    uint32_t lines;                     /* byte offset of this picture's line scroll table */
     uint32_t sprites;                   /* bottom first */
     PunisherVideoSprite sprite[PUNISHER_VIDEO_SPRITES];
     /* What this picture cost. */
@@ -74,7 +77,8 @@ typedef struct {
     uint32_t refresh;                   /* next group (0..191) of the rolling conversion: 8 groups more with every picture, so that a colour lost on the way to the screen comes back by itself */
     uint32_t cram_dirty[4];             /* groups of 16 entries written to cram since the owner last cleared them (cram may be a copy that goes to colour memory in the vertical blank) */
     uint32_t raw_valid;
-    uint16_t line_shown[224];uint32_t line_valid;   /* line scroll table as written */
+    uint16_t line_shown[PUNISHER_VIDEO_LINE_TABLES][224];uint8_t line_valid[PUNISHER_VIDEO_LINE_TABLES];   /* line scroll tables as written */
+    uint32_t line_table;                /* the last one written */
 } PunisherVideo;
 /* Pointers must stay valid; sprite_capacity is at most 4094 tiles. */
 int punisher_video_init(PunisherVideo *,volatile uint16_t *vram2,volatile uint16_t *cram,

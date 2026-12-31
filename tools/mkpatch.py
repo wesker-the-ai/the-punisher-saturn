@@ -8,7 +8,7 @@ DIR: where punisher.zip, qsound_hle.zip and the regional sets are (to find the R
 patcher must give for every choice of regional sets).
 
 The patch holds nothing of the ROMs. It is: "PUNP", the manifest's length (4 bytes, low first), the manifest (JSON),
-then, raw DEFLATE, the skeleton and a few tables of ours one after another:
+then, raw DEFLATE and sealed, the skeleton and a few tables of ours one after another:
   skeleton     the Saturn data track (2048 bytes a sector) with every byte that comes from the ROMs at zero: ROM.BIN,
                the blocks of GFX.BIN, the clips of the effect images, REGION.BIN
   gfx_tokens   how each block of GFX.BIN is coded (literal runs and matches, without the literals)
@@ -16,9 +16,13 @@ then, raw DEFLATE, the skeleton and a few tables of ours one after another:
 The patcher makes the missing bytes again from the ROMs (whole numbers only), writes Track 01 as MODE1/2352 and the
 music tracks with their pregap (tools/release_disc.py), and checks the CRC-32 of every file.
 
+Sealed: the compressed part is XORed with SHA-256 in counter mode, its key the SHA-256 of a label, the salt in the
+manifest and the World set's whole 68000 program (1.5 MB), which the patcher has from the user's own ROMs. Without that
+set the patch is of no use to anybody, not even to look at the port's program. (With it, it opens: it is no secret.)
+
 Before writing, this tool fills the skeleton itself from DIR, the way the patcher does, and compares with the disc.
 """
-import argparse,json,re,struct,zipfile,zlib,sys
+import argparse,hashlib,json,re,struct,zipfile,zlib,sys
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument('--cue',required=True,type=Path);p.add_argument('--roms',required=True,type=Path);p.add_argument('--out',required=True,type=Path)
@@ -206,12 +210,18 @@ for mask in range(8):
     chosen=[(n,r) for k,(n,r) in enumerate(regions) if mask>>k&1];track1[rl*2352:(rl+1)*2352]=sector(rl,region_file(world,chosen))
     first[''.join(n[0] for n,_ in chosen)]=dict(size=len(track1),crc32=crc(bytes(track1)))
 out_files['Track 01']=first
-man=dict(format=1,title=a.title,roms={g:[dict(name=n,crc32=c,size=len(have[c])) for n,c in v] for g,v in ROMS.items()},iso_size=len(iso),fill=fill,
+man=dict(format=2,title=a.title,roms={g:[dict(name=n,crc32=c,size=len(have[c])) for n,c in v] for g,v in ROMS.items()},iso_size=len(iso),fill=fill,
          tracks=dict(rate=tr['rate'],gain=tr['gain'],boot_seconds=tr['boot_seconds'],list=[{k:t[k] for k in ('track','code','packet','board_seconds','frames','fade')} for t in tr['tracks']]),
          region=dict(block=R_BLOCK,shift=R_SHIFT,id=R_ID,head=[[at,size,w] for at,size,w in R_HEAD],tables=[list(t) for t in R_TABLES]),out=out_files,aux={})
 payload=bytes(skeleton);
 for k,v in aux.items():man['aux'][k]=[len(payload),len(v)];payload+=v
-packed=zlib.compressobj(9,zlib.DEFLATED,-15);body=packed.compress(payload)+packed.flush();text=json.dumps(man,separators=(',',':')).encode()
+packed=zlib.compressobj(9,zlib.DEFLATED,-15);body=packed.compress(payload)+packed.flush()
+def seal(data,salt):
+    key=hashlib.sha256(b'THE PUNISHER SATURN PATCH'+salt+world).digest()
+    stream=b''.join(hashlib.sha256(key+struct.pack('<I',i)).digest() for i in range((len(data)+31)//32))[:len(data)]
+    return (int.from_bytes(data,'little')^int.from_bytes(stream,'little')).to_bytes(len(data),'little')
+salt=hashlib.sha256(body).digest()[:16];sealed=seal(body,salt);assert sealed!=body and seal(sealed,salt)==body
+body=sealed;man['seal']=dict(salt=salt.hex());text=json.dumps(man,separators=(',',':')).encode()
 a.out.parent.mkdir(parents=True,exist_ok=True);a.out.write_bytes(b'PUNP'+struct.pack('<I',len(text))+text+body)
 zeroed=sum(1 for x,y in zip(iso,skeleton) if x!=y)
 print(json.dumps(dict(patch_bytes=a.out.stat().st_size,manifest_bytes=len(text),skeleton_bytes=len(skeleton),bytes_taken_out=zeroed,tracks=len(tr['tracks']),track01=first)))

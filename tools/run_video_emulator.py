@@ -20,6 +20,7 @@ from PIL import Image,ImageChops
 p=argparse.ArgumentParser()
 for n in ['core','system','cue','symbols','reference','pictures','out']:p.add_argument('--'+n,required=True,type=Path)
 p.add_argument('--irqs',type=int,default=6812,help='Interrupts to run')
+p.add_argument('--hashes',type=int,default=8192,help='HASHES of the build: the hashes it keeps')
 p.add_argument('--frames',type=int,default=200000,help='Emulator frame limit')
 p.add_argument('--keep',type=int,default=12,help='Save one capture in this many as PNG (all the different ones are saved)')
 a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);sy=json.loads(a.symbols.read_text())
@@ -110,7 +111,7 @@ for frame in range(a.frames):
     if d[1]==2 and first_running is None:first_running=frame
     if d[13]!=held:held=d[13];wanted=(d[12],struct.unpack('>i',struct.pack('>I',d[15]))[0] if d[14] else 0)
     if d[1]==3 or (d[2]>=a.irqs and wanted is None):break
-d=diag();count=min(d[2],a.irqs,8192)
+d=diag();count=min(d[2],a.irqs,a.hashes)
 hashes=struct.unpack(f'>{count}I',native(sy['_boot_hash'],4*count)) if count and '_boot_hash' in sy else ()
 mismatch=next((k for k,h in enumerate(hashes) if reference.get(k)!=h),None)
 stop=None

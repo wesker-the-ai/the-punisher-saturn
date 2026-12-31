@@ -32,6 +32,9 @@ typedef struct {
     uint16_t musics,sounds,music_at,sound_at;
     uint16_t play;                      /* with PUNISHER_MENU_SOUND: the code to sound */
     uint16_t play_sound;                /* and 0 for a music, or 1 + its place in sound[] */
+    const uint8_t *sound_sets;          /* for each of sound[]: which of the game's sets of effects have it, a bit each (0: menu and attract mode, 1..6: the stages) */
+    uint8_t sets;                       /* how many sets the disc has */
+    uint8_t sound_set;                  /* the SOUND SET row: 0 every effect there is; n: only those of set n-1, as they sound in it (each set has its own quality: the caller plays them from that set) */
     uint8_t regions,region_id[4];       /* REGION: how many regions the disc has and their region bytes, set by the caller after punisher_menu_open; fewer than two: no such row */
     uint8_t memory_load;                /* the SYSTEM MEMORY row: 0 SAVE, 1 LOAD; with PUNISHER_MENU_MEMORY the one to do */
     uint8_t memory_note;                /* what the caller says of it: 0 nothing, 1 OK, 2 NO DATA, 3 NO SPACE, 4 FAILED, 5 NO MEMORY */

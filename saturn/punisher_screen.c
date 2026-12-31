@@ -121,8 +121,8 @@ void punisher_screen_planes(const PunisherVideoFrame *f)
         if(p->line_scroll&&i<2)line|=i?0x0200u:0x0002u;
     }
     regs->scrctl=(uint16_t)line;
-    regs->lsta0u=regs->lsta1u=(uint16_t)(PUNISHER_VIDEO_LINES>>17);
-    regs->lsta0l=regs->lsta1l=(uint16_t)((PUNISHER_VIDEO_LINES>>1)&0xffffu);
+    regs->lsta0u=regs->lsta1u=(uint16_t)(f->lines>>17);
+    regs->lsta0l=regs->lsta1l=(uint16_t)((f->lines>>1)&0xffffu);
     for(i=0;i<8;i++)vdp2_sprite_priority_set(i,f->sprite_priority);
     VRAM2[PUNISHER_SCREEN_BACK/2]=(uint16_t)(f->back&0x7fffu);
     vdp2_scrn_display_set((vdp2_scrn_disp_t)mask);

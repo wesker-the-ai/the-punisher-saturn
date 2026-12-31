@@ -168,8 +168,8 @@ if a.menu:   # the scene goes to the cartridge with the translated code (private
         for c in psnd(f)[0]:bank[c]=int(f.stem[3])
     if bank:
         assert set(bank)==set(order),'the sound test banks and the sets of the game do not have the same effects'
-        for f in sorted(a.sound_test_ja.glob('SND[0-9].BIN')) if a.sound_test_ja else ():   # the Japanese voices 22..2F stand for B0..BD, in the same bank
-            for c in psnd(f)[0]:assert bank.get(c+0xb0-0x22 if 0x22<=c<=0x2f else c)==int(f.stem[3]),(f.name,hex(c))
+        for f in sorted(a.sound_test_ja.glob('SND[0-9].BIN')) if a.sound_test_ja else ():   # the Japanese voices 22..30 stand for B0..BE, in the same bank
+            for c in psnd(f)[0]:assert bank.get(c+0xb0-0x22 if 0x22<=c<=0x30 else c)==int(f.stem[3]),(f.name,hex(c))
     put(out/'punisher_test_data.h','enum{PUNISHER_TEST_MUSICS=%d,PUNISHER_TEST_SOUNDS=%d};\n'%(len(test_music),len(order))+''.join('static const %s punisher_test_%s[] __attribute__((section(".cart_data"),aligned(4)))={%s};\n'%(t,k,','.join(map(str,v or [0]))) for t,k,v in (('uint16_t','music',test_music),('uint16_t','sound',order),('uint8_t','sets',[test_sets[c] for c in order]))+((('uint8_t','bank',[bank[c] for c in order]),) if bank else ()))+('#define PUNISHER_TEST_BANKS %d\n'%(max(bank.values())+1) if bank else ''))
     print('sound test: %d musics, %d effects'%(len(test_music),len(order)))
     def scene_pack(d):

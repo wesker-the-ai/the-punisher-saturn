@@ -1,6 +1,6 @@
 /* The patcher's worker: runs the core (punpatch.js) off the page's thread. Files are written by the page:
    each write waits for the page's acknowledgement, so memory stays small whatever the disk's speed. */
-importScripts('sound_board.js', 'sound_resample.js', 'sound_make.js', 'punpatch.js');
+importScripts('sound_board.js', 'sound_resample.js', 'sound_make.js', 'punpatch.js?v=1.0.3');
 let pending = null;
 onmessage = async (ev) => {
   const m = ev.data;

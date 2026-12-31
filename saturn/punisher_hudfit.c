@@ -206,11 +206,11 @@ static void sign_put(uint32_t *cells,unsigned y,unsigned side,unsigned kind,unsi
     if(kind==PUNISHER_SIGN_INSERT){
         for(k=0;k<11u;k++)big_put(top+2u*k,insert[k],attr);
         for(k=0;k<3u;k++)big_put(low+2u*k,word[k],attr);
-        big_put(low+6,0xe4au,attr);big_put(low+8,0xdaeu,attr);big_put(low+10,digit,attr);
+        big_put(low+6,0xe4au,attr);big_put(low+8,digit,attr);big_put(low+10,0xdaeu,attr);
     }else if(kind==PUNISHER_SIGN_PRESS){
         unsigned x=side?2u:PRESS_LEFT;
         for(k=0;k<5u;k++)big_put(top+x+2u*k,press[k],attr);
-        big_put(low+x,0xdaeu,attr);big_put(low+x+2u,digit,attr);big_put(low+x+4u,0xe4au,attr);
+        big_put(low+x,digit,attr);big_put(low+x+2u,0xdaeu,attr);big_put(low+x+4u,0xe4au,attr);
         for(k=0;k<5u;k++)big_put(low+x+6u+2u*k,start[k],attr);
     }
 }

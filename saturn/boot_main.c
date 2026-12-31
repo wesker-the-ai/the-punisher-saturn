@@ -66,7 +66,7 @@ static u8 region_file[PUNISHER_REGION_FILE_BYTES];static u32 region_lba;   /* RE
 #define CART_ROM_OFFSET 0x380000u
 #ifdef BOOT_NO_HASH
 #define HASHES 1u
-#else
+#elif !defined(HASHES)
 #define HASHES 8192u
 #endif
 #ifndef TASK_STACK
@@ -242,7 +242,7 @@ static u32 task_ticks,logic_last;static u16 irq_end;static u8 scans_since_irq,id
  * the original opens interrupts between two tasks, or at a STOP. */
 #define K_PASS(ran) do{boot_diag[49]++;if(!scans_since_irq){scans_since_irq=1;boot_diag[46]+=(u16)(cpu_frt_count_get()-irq_end);}if(!(ran)&&!idle_seen){idle_seen=1;boot_diag[47]+=(u16)(cpu_frt_count_get()-irq_end);boot_diag[48]++;}}while(0)
 static int blank_gate(void);
-static u8 sound_set_keep;               /* the set of effects of the game about to begin is loaded already: it stays until the game is on */
+static u8 sound_set_keep;               /* the set of effects loaded is the one a game from the menu begins with: it stays until the game has its stage */
 static u8 area_hide;                    /* the game runs unseen toward the area chosen in the stage select: its interrupts do not wait for the vertical blank */
 #define K_STOP(next) do{u16 idle_=cpu_frt_count_get();do{while(!irq_pending&&!area_hide){}irq_pending=0;}while(!blank_gate());boot_diag[32]+=(u16)(cpu_frt_count_get()-idle_);k_irq(next);}while(0)
 #else
@@ -423,6 +423,12 @@ static u8 paused,start_held;
  * starts again when the mask ends. menu_wanted: the menu opens at once after the restart. */
 static u8 boot_mask,mask_sign,menu_wanted;
 volatile u32 pause_diag[4];             /* pauses, resets, sets of effects loaded, the last one */
+#ifdef PUNISHER_MENU
+static u8 menu_on;
+#define MENU_OPEN menu_on
+#else
+#define MENU_OPEN 0
+#endif
 #ifdef PUNISHER_SOUND
 #define SOUND_SETS 12u
 #define TEST_SET 8u                      /* from here on: the banks of the menu's sound test (SNTn.BIN, SNUn.BIN), every effect in the order of the codes */
@@ -432,9 +438,7 @@ static u32 sound_lba_ja[SOUND_SETS],sound_bytes_ja[SOUND_SETS];static u8 sound_j
 static volatile u8 slave_busy;
 #endif
 static int sound_set_read(unsigned n,u8 *buffer,u32 room);
-#ifdef PUNISHER_MENU
-static u8 menu_on;
-#endif
+static u8 stage_begins;                  /* the next load is the one between the player select screen and the stage */
 /* Another set of effects, between levels: the game stands still meanwhile, behind the loading screen.
  * The block cache of the graphics is the buffer, so the store and the picture plan start again after it. */
 static void sound_set_change(unsigned n)
@@ -443,14 +447,19 @@ static void sound_set_change(unsigned n)
 #ifdef PUNISHER_SLAVE
     while(slave_busy){}
 #endif
-    punisher_sound_hold();
+    if(!stage_begins)punisher_sound_hold();
 #ifdef PUNISHER_LOADING
     /* NOW LOADING between stages; PLEASE WAIT, in the corner, for the loads in the middle of things (a game begins, the sound test). */
 #ifdef PUNISHER_WAIT_SIGN
-    if(!sound_set_now||!n||n>=TEST_SET||sound_set_now>=TEST_SET)punisher_screen_loading(punisher_wait_cells,PUNISHER_WAIT_COLUMNS,punisher_wait_colours,1);else
+    if(!stage_begins&&(!sound_set_now||!n||n>=TEST_SET||sound_set_now>=TEST_SET||MENU_OPEN))punisher_screen_loading(punisher_wait_cells,PUNISHER_WAIT_COLUMNS,punisher_wait_colours,1);else
 #endif
     punisher_screen_loading(punisher_loading_cells,PUNISHER_LOADING_COLUMNS,punisher_loading_colours,0);
 #endif
+    if(stage_begins){                   /* with the option PLAYER SELECT off, the sound of whoever came in is still going: it ends first */
+        u32 since=boot_diag[11];
+        while(punisher_sound_sounding()&&boot_diag[11]-since<90u){}
+        stage_begins=0;punisher_sound_hold();
+    }
     rc=sound_set_read(n,store_cache,STORE_CACHE_BYTES);
     if(rc)boot_fail("set of effects",(u32)rc);
     if(punisher_gfx_store_init(&store,store_pack,store_cache,STORE_CACHE_BYTES/store_block,store_slot)||
@@ -460,20 +469,25 @@ static void sound_set_change(unsigned n)
     mask_sign=0;punisher_sound_loaded(n);punisher_sound_resume();
     pause_diag[2]++;pause_diag[3]=n;
 }
-/* The set the game needs now: playing (FF5B40) and stage FF5BB9 0..5 -> set stage+1; stage 7 (bonus) keeps the
- * one there is; anything else (attract, demonstration, after the ending) -> set 0. Measured on whole games
- * (tools/sound_sets.py applies the same rule). A new value counts once four interrupts have seen it. */
+/* The set the game needs now: playing (FF5B40) and stage FF5BB9 0..5 -> set stage+1; stage 7 (bonus) -> set 3, the
+ * one that is there already when the bonus comes after its stage; anything else (attract, demonstration, after the ending) -> set 0. Measured on whole games
+ * (tools/sound_sets.py applies the same rule). A new value counts once four interrupts have seen it.
+ * A game from the menu begins with the effects of its player select screen (select_effects); those of its stage come when that
+ * screen is over and the game is given the stage (punisher_stage_hook): it is black and silent for a while there. */
 static void sound_set_follow(void)
 {
-    static u8 candidate,seen;unsigned stage=RAMB[0x5bb9u],set=0;
+    static u8 candidate,seen;unsigned stage=RAMB[0x5bb9u],set=0,begins=0;
     if(sound_sets<2)return;
-    if(sound_set_keep){if(RAMB[0x5b40u])sound_set_keep=0;else return;}
 #ifdef PUNISHER_MENU
-    if(start_stage&&start_stage!=8u)stage=start_stage-1u;   /* the stage chosen in the menu, before the game has it */
+    if(sound_set_keep){
+        if(!RAMB[0x5b40u]||start_stage)return;
+        sound_set_keep=0;begins=1;
+    }
 #endif
-    if(RAMB[0x5b40u]){if(stage<=5u)set=stage+1u;else if(stage==7u)set=sound_set_now<TEST_SET?sound_set_now:1u;}
+    if(RAMB[0x5b40u]){if(stage<=5u)set=stage+1u;else if(stage==7u)set=3u;}
     if(set>=sound_sets||!sound_lba[set])set=sound_set_now;
     if(set==sound_set_now){seen=0;return;}
+    if(begins){seen=0;stage_begins=1;sound_set_change(set);return;}
     if(set!=candidate||!seen){candidate=(u8)set;seen=1;return;}
     if(++seen>=4u){seen=0;sound_set_change(set);}
 }
@@ -484,9 +498,6 @@ static void pause_sign(void);
 #ifdef PUNISHER_AUTOPLAY
 static u8 autoplay_seen[2];
 #endif
-#define MENU_OPEN menu_on
-#else
-#define MENU_OPEN 0
 #endif
 /* Once per vertical blank, where an interrupt is about to be served. 0: the game does not get it. */
 static int blank_gate(void)
@@ -507,7 +518,7 @@ static int blank_gate(void)
         if(pad[i].pressed.button.a&&pad[i].pressed.button.b&&pad[i].pressed.button.c&&pad[i].pressed.button.start){
             pause_diag[1]++;
 #ifdef PUNISHER_MENU
-            boot_mask=1;mask_sign=0;menu_wanted=1;auto_on=0;start_area=0;sound_set_keep=0;   /* to the menu, the game starting again behind it */
+            boot_mask=1;mask_sign=0;menu_wanted=1;auto_on=0;start_stage=start_area=0;sound_set_keep=0;   /* to the menu, the game starting again behind it */
 #endif
             punisher_coroutine_switch(&game_co,&main_co);   /* never comes back */
         }
@@ -889,13 +900,14 @@ enum{select_on=0,arcade_coins=0};
  * does not have it, the first one that does is loaded first (as the sound test does). */
 #ifdef PUNISHER_SOUND
 /* The effect at a place of the sound test's list, loaded if it is not: its bank of the sound test (three hold them
- * all, in the order of the list, so going through it loads twice at most); without banks, the first set that has it. */
-static void sound_wanted(unsigned i)
+ * all, in the order of the list, so going through it loads twice at most); without banks, the first set that has it.
+ * test: for the sound test itself, which does not take it from a stage's set left by SOUND SET (another quality). */
+static void sound_wanted(unsigned i,int test)
 {
     unsigned n=0;
 #ifdef PUNISHER_TEST_BANKS
     if(sound_set_now>=TEST_SET){if(punisher_test_bank[i]+TEST_SET==sound_set_now)return;}
-    else if((punisher_test_sets[i]>>sound_set_now)&1u)return;
+    else if(((punisher_test_sets[i]>>sound_set_now)&1u)&&!(test&&sound_set_now))return;
     if(sound_lba[TEST_SET+punisher_test_bank[i]]){sound_set_change(TEST_SET+punisher_test_bank[i]);return;}
     if(sound_set_now>=TEST_SET)return;
 #else
@@ -909,8 +921,17 @@ static void menu_sound(unsigned code)
     unsigned i;
     if(sound_tested){sound_tested=0;punisher_sound_quiet();}
     for(i=0;i<PUNISHER_TEST_SOUNDS&&punisher_test_sound[i]!=code;i++){}
-    if(i<PUNISHER_TEST_SOUNDS)sound_wanted(i);
+    if(i<PUNISHER_TEST_SOUNDS)sound_wanted(i,0);
     punisher_sound_test(code);
+}
+/* The effects a game from the menu begins with. The sound of whoever comes in, his voice and the coin are in the menu's
+ * set and in that of STAGE 1: this one goes in at once if that is the stage, so that nothing is loaded afterwards; for
+ * the others it is the menu's, there already as a rule, and the stage's comes after the player select screen. */
+static void select_effects(void)
+{
+    unsigned set=menu.stage&&sound_set_now!=1u?0u:1u;
+    if(set<sound_sets&&sound_lba[set]&&set!=sound_set_now)sound_set_change(set);
+    sound_set_keep=1;
 }
 #else
 #define menu_sound(code) ((void)0)
@@ -942,10 +963,13 @@ static int menu_gate(unsigned start_edge)
 #ifdef PUNISHER_UNLOCK_TEST                /* tests: as if that ending had come, a few seconds into the first stage played */
     {static u16 seen;if(RAMB[0x5b40u]&&IN_LEVEL()&&seen<600u&&++seen==600u){hardest_run=PUNISHER_UNLOCK_TEST;punisher_ending_hook();}}   /* --define PUNISHER_UNLOCK_TEST=1 (EXTRA HARD) or 2 (HARDEST) */
 #endif
+#ifdef PUNISHER_ENDING_TEST                /* tests: ten seconds into the last area of the LAST STAGE (Stage Select is open), the stage is over: the ending */
+    {static u16 there;stage_select_open=1;if(RAMB[0x5b40u]&&IN_LEVEL()&&RAMB[0x5bb9u]==5u&&RAMB[0x5f96u]==4u&&RAMB[0x5acfu]==8u&&there<600u&&++there==600u){RAMB[0x5aceu]=0;RAMB[0x5acfu]=0x10u;}}
+#endif
     if(menu_wanted){                    /* after A+B+C+Start: straight to the menu */
         punisher_menu_open(&menu,&settings,stage_select_open);menu_regions();menu.row=(u8)(menu_wanted-1u);menu_wanted=0;menu_on=1;menu_idle=0;
 #ifdef PUNISHER_SOUND
-        menu.music=punisher_test_music;menu.musics=PUNISHER_TEST_MUSICS;menu.sound=punisher_test_sound;menu.sounds=PUNISHER_TEST_SOUNDS;
+        menu.music=punisher_test_music;menu.musics=PUNISHER_TEST_MUSICS;menu.sound=punisher_test_sound;menu.sounds=PUNISHER_TEST_SOUNDS;menu.sound_sets=punisher_test_sets;menu.sets=sound_sets<8u?sound_sets:7u;
 #endif
         menu_held=(u16)(keys|PUNISHER_MENU_OK);pressed=0;
 #ifdef PUNISHER_SOUND
@@ -956,7 +980,6 @@ static int menu_gate(unsigned start_edge)
     if(boot_mask){
         int game=RAMB[0x5b40u]!=0;
 #ifdef PUNISHER_SOUND
-        if(game&&sound_sets>=2u&&!sound_set_now&&!menu_on)game=0;   /* its set of effects is about to load: that ends the sign */
         if(game||punisher_sound_music_asked()){
 #else
         if(game){
@@ -991,7 +1014,7 @@ static int menu_gate(unsigned start_edge)
             }
             if((pressed&PUNISHER_MENU_OK)&&(!arcade_on||arcade_coins)){select_on=0;r=PUNISHER_MENU_PLAY;
 #ifdef PUNISHER_SOUND
-                punisher_sound_keep(0x00a1u);
+                if(menu.settings.player_select)punisher_sound_keep(0x00a1u);   /* without its own screen (the arcade mode always shows this one) the game does not ask for it */
 #endif
             }else if((pressed&PUNISHER_MENU_BACK)||++menu_idle>3600u){     /* back to the menu */
                 select_on=0;menu_idle=0;sound_set_keep=0;
@@ -1007,10 +1030,7 @@ static int menu_gate(unsigned start_edge)
             if(r==PUNISHER_MENU_PLAY&&(menu.settings.player_select||arcade_on)){   /* the arcade mode: always, it is where the coins go in */
                 select_on=1;arcade_coins=0;menu_idle=0;r=PUNISHER_MENU_STAY;pressed=0;
 #ifdef PUNISHER_SOUND
-                /* The effects of the stage now, so that no load stops the music afterwards. */
-                {unsigned set=menu.stage<=5u?menu.stage+1u:sound_set_now<TEST_SET?sound_set_now:1u;
-                 if(set<sound_sets&&sound_lba[set]&&set!=sound_set_now)sound_set_change(set);
-                 sound_set_keep=1;}
+                select_effects();       /* now, so that no load stops the music */
                 sound_tested=0;punisher_sound_test(0x00a1u);          /* the music of the player select screen */
 #endif
                 select_picture();
@@ -1056,7 +1076,10 @@ static int menu_gate(unsigned start_edge)
         }
         if(sound_tested&&!select_on&&sound_tested_at!=(u16)(menu.screen<<8|menu.row)){sound_tested=0;punisher_sound_quiet();}
         if(r==PUNISHER_MENU_SOUND){     /* an effect that is not in the set loaded: the first set that has it, behind the loading screen */
-            if(menu.play_sound)sound_wanted(menu.play_sound-1u);
+            if(menu.play_sound){
+                if(!menu.sound_set)sound_wanted(menu.play_sound-1u,1);
+                else if(sound_set_now!=menu.sound_set-1u&&sound_lba[menu.sound_set-1u])sound_set_change(menu.sound_set-1u);   /* SOUND SET: from that set, as it sounds in that stage */
+            }
             punisher_sound_test(menu.play);sound_tested=1;sound_tested_at=(u16)(menu.screen<<8|menu.row);r=PUNISHER_MENU_STAY;pressed=1;
         }
 #endif
@@ -1087,6 +1110,9 @@ static int menu_gate(unsigned start_edge)
 #endif
         if(r==PUNISHER_MENU_PLAY){auto_on=1;auto_time=0;auto_coins=0;auto_extra=(u8)(arcade_on&&arcade_coins?arcade_coins-1u:0u);auto_player=(u8)SIDE(menu_pad);start_stage=(u8)(menu.stage+1u);start_area=(u8)(menu.stage<6u&&menu.area<punisher_area_count[menu.stage]?menu.area:0u);area_stage=menu.stage;credits_left[0]=credits_left[1]=settings.credits;if(credits_left[auto_player])credits_left[auto_player]--;
             hardest_run=(u8)(!menu.screen&&settings.credits&&!arcade_on?(settings.difficulty==7u?2u:settings.difficulty==6u?1u:0u):0u);}   /* Play Game itself, not the stage select page */
+#ifdef PUNISHER_SOUND
+        if(r==PUNISHER_MENU_PLAY)select_effects();   /* without the player select screen; with it they are there already */
+#endif
         if(boot_mask||menu.changed){    /* the game is starting again, or has to (it reads them at its reset): behind the sign */
             while(slave_busy){}
 #ifdef PUNISHER_WAIT_SIGN
@@ -1102,7 +1128,7 @@ static int menu_gate(unsigned start_edge)
     if(!auto_on&&!boot_mask&&!RAMB[0x5b40u]&&(start_edge||unlock_notice)){   /* attract mode; or the game that reached the ending is over */
         punisher_menu_open(&menu,&settings,stage_select_open);menu_regions();menu_on=1;menu_idle=0;
 #ifdef PUNISHER_SOUND
-        menu.music=punisher_test_music;menu.musics=PUNISHER_TEST_MUSICS;menu.sound=punisher_test_sound;menu.sounds=PUNISHER_TEST_SOUNDS;
+        menu.music=punisher_test_music;menu.musics=PUNISHER_TEST_MUSICS;menu.sound=punisher_test_sound;menu.sounds=PUNISHER_TEST_SOUNDS;menu.sound_sets=punisher_test_sets;menu.sets=sound_sets<8u?sound_sets:7u;
 #endif
         menu_held=(u16)(keys|PUNISHER_MENU_OK);
 #ifdef PUNISHER_SOUND
@@ -1235,6 +1261,10 @@ static void boot_hook(void)
     p=(const HashWord *)GFX;
     for(i=0;i<0xc000;i++)h=(h^p[i])*16777619u;
     if(k_irqs<HASHES)boot_hash[k_irqs]=h;
+#endif
+#ifdef PUNISHER_POKE_TEST                  /* tests: with PUNISHER_TEST_PAD, stage 1 gives way to the ending of a game without a continue */
+    if(k_irqs==1300u){RAMB[0x5bb9u]=5u;RAMB[0x5aceu]=0;RAMB[0x5acfu]=0x10u;}
+    if(k_irqs==2900u)RAMB[0x5ff6u]=3u;
 #endif
     boot_diag[2]=k_irqs+1;
     if(*UNCACHED(volatile u32,slave_fault[1]))fault_report(slave_fault[0],slave_fault[1]);
